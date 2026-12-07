@@ -16,6 +16,10 @@ on:
         description: Compile check only, no signing (works without the ASC secrets)
         type: boolean
         default: false
+      xcode:
+        description: Xcode path on the Studio (e.g. /Applications/Xcode-27.3.app); empty = the selected one
+        type: string
+        default: ''
 
 concurrency:
   group: testflight-${{ github.ref }}
@@ -26,29 +30,35 @@ permissions:
 
 jobs:
   archive:
-    # Element X needs Xcode 27 (iOS 27 SDK). GitHub's hosted xcode-27 image has it; macos-26 stops at 26.6.
-    runs-on: xcode-27
-    timeout-minutes: 90
+    # MIS-282: the Mac Studio self-hosted runner only (Eddie, 7 Dec). Element X needs Xcode 27 (iOS 27 SDK).
+    # The Studio is persistent and shared with other repos: one machine-wide lock, and an always() clean-up step
+    # (tools/ci/studio_ci.sh) that deletes the signing keychain, this run's profiles and key files, and build/.
+    runs-on: [self-hosted, groundstation]
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           lfs: false
           persist-credentials: false
 
-      - name: Select Xcode 27
+      - name: Xcode (the Studio's selected Xcode; no sudo on the runner)
         run: |
-          ls -d /Applications/Xcode*.app
-          # Release builds only: skip Release_Candidate / beta copies (build 1-2 picked the 27.2 RC by sort order).
-          # Xcode_27.2.app is only a symlink to the 27.2 RC on this image, so filter on the resolved path.
-          XC=$(for x in /Applications/Xcode_27*.app; do r=$(cd "$x" && pwd -P); echo "$r"; done | grep -viE 'candidate|beta|_rc' | sort -uV | tail -1)
-          echo "Using $XC"
-          case "$XC" in *andidate*|*eta*|"") echo "No release Xcode 27 found"; exit 1;; esac
-          sudo xcode-select -s "$XC"
-          xcodebuild -version
+          # An explicit Xcode goes through DEVELOPER_DIR for this job only; xcode-select -s needs root.
+          if [ -n "${{ inputs.xcode }}" ]; then echo "DEVELOPER_DIR=${{ inputs.xcode }}/Contents/Developer" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR="${{ inputs.xcode }}/Contents/Developer"; fi
+          bash tools/ci/studio_ci.sh preflight
+          # Kept on the Studio between runs: SwiftPM checkouts only (matrix-rust-sdk is large). Build products are not.
+          echo "SPM_DIR=$HOME/.ci-cache/mc-chat-ios/spm" >> "$GITHUB_ENV"
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version); echo "iOS SDK $SDK"
+          python3 -c "import sys;v=[int(x) for x in '$SDK'.split('.')]+[0];sys.exit(0 if v[0]>=27 else 1)" \
+            || { echo "::error::iOS SDK $SDK < 27: Element X needs Xcode 27"; exit 1; }
+
+      - name: Studio lock (one signing/simulator job at a time across repos)
+        run: bash tools/ci/studio_ci.sh lock
 
       - name: Generate the Xcode project (XcodeGen)
         run: |
-          brew install xcodegen
+          command -v xcodegen > /dev/null || brew install xcodegen
           xcodegen
 
       - name: Compile check (unsigned)
@@ -56,6 +66,7 @@ jobs:
         run: |
           xcodebuild archive -project ElementX.xcodeproj -scheme ElementX -configuration Release \
             -destination generic/platform=iOS -archivePath build/MCChat.xcarchive \
+            -derivedDataPath build/dd -clonedSourcePackagesDirPath "$SPM_DIR" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > archive.log 2>&1 \
             || { grep -E "error:" archive.log | sort -u | head -80; tail -40 archive.log; exit 1; }
           tail -3 archive.log
@@ -87,17 +98,22 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           TEAM_ID: ${{ vars.APPLE_TEAM_ID || 'PQ873CNW8A' }}
         run: |
-          python3 -m pip install -q --break-system-packages pyjwt cryptography requests 2>/dev/null \
-            || python3 -m pip install -q pyjwt cryptography requests
-          python3 .github/scripts/asc_signing.py setup
+          # A venv kept on the Studio between runs; the system Python is left alone.
+          V="$HOME/.ci-venv"; [ -x "$V/bin/python" ] || python3 -m venv "$V"
+          "$V/bin/python" -c "import jwt, cryptography, requests" 2>/dev/null \
+            || "$V/bin/python" -m pip install -q "pyjwt[crypto]" cryptography requests
+          echo "CI_PY=$V/bin/python" >> "$GITHUB_ENV"
+          "$V/bin/python" .github/scripts/asc_signing.py setup
           xcodegen
-          python3 .github/scripts/asc_signing.py entitlements
+          "$V/bin/python" .github/scripts/asc_signing.py entitlements
+          # Own keychain, deleted (and the user's search list restored) by studio_ci.sh cleanup.
           KC="$RUNNER_TEMP/sign.keychain-db"; KP=$(openssl rand -hex 16)
           security create-keychain -p "$KP" "$KC"
           security set-keychain-settings -lut 21600 "$KC"
           security unlock-keychain -p "$KP" "$KC"
           P12PW=$(python3 -c "import json,os;print(json.load(open(os.path.join(os.environ['RUNNER_TEMP'],'asc_signing.json')))['p12_password'])")
           security import "$RUNNER_TEMP/dist.p12" -P "$P12PW" -A -t cert -f pkcs12 -k "$KC"
+          rm -f "$RUNNER_TEMP/dist.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" "$KC" > /dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           security find-identity -v -p codesigning "$KC" | sed 's/[0-9A-F]\{40\}/<sha>/'
@@ -109,6 +125,7 @@ jobs:
         run: |
           xcodebuild archive -project ElementX.xcodeproj -scheme ElementX -configuration Release \
             -destination generic/platform=iOS -archivePath build/MCChat.xcarchive \
+            -derivedDataPath build/dd -clonedSourcePackagesDirPath "$SPM_DIR" \
             DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" > archive.log 2>&1 \
             || { grep -E "error:|warning: .*(sign|profile|certificate|entitlement)" archive.log | sort -u | head -80; tail -40 archive.log; exit 1; }
           tail -3 archive.log
@@ -141,7 +158,9 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: python3 .github/scripts/asc_signing.py revoke || true
+        run: |
+          [ -n "$CI_PY" ] || CI_PY=python3
+          "$CI_PY" .github/scripts/asc_signing.py revoke || true
 
       - name: Logs
         if: always()
@@ -154,3 +173,8 @@ jobs:
             upload.log
           if-no-files-found: ignore
           retention-days: 14
+
+      # MIS-282: the Studio is persistent. Last step, so the uploads above still find their files.
+      - name: Clean up the Studio (signing keychain, profiles, key files, build tree, lock)
+        if: always()
+        run: bash tools/ci/studio_ci.sh cleanup

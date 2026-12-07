@@ -16,33 +16,34 @@ permissions:
 
 jobs:
   screenshots:
-    runs-on: xcode-27
-    timeout-minutes: 90
+    # MIS-282: the Mac Studio self-hosted runner only. Lock + own simulator + always() clean-up (tools/ci/studio_ci.sh).
+    runs-on: [self-hosted, groundstation]
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           lfs: false
           persist-credentials: false
 
-      - name: Select Xcode 27
+      - name: Xcode (the Studio's selected Xcode; no sudo on the runner)
         run: |
-          XC=$(for x in /Applications/Xcode_27*.app; do r=$(cd "$x" && pwd -P); echo "$r"; done | grep -viE 'candidate|beta|_rc' | sort -uV | tail -1)
-          case "$XC" in *andidate*|*eta*|"") echo "No release Xcode 27 found"; exit 1;; esac
-          sudo xcode-select -s "$XC"
-          xcodebuild -version
+          bash tools/ci/studio_ci.sh preflight
+          echo "SPM_DIR=$HOME/.ci-cache/mc-chat-ios/spm" >> "$GITHUB_ENV"
+
+      - name: Studio lock (one simulator job at a time across repos)
+        run: bash tools/ci/studio_ci.sh lock
 
       - name: Generate the Xcode project (XcodeGen)
         run: |
-          brew install xcodegen
+          command -v xcodegen > /dev/null || brew install xcodegen
           xcodegen
 
       - name: Fresh simulator
         id: sim
         run: |
-          RT=$(xcrun simctl list runtimes iOS -j | python3 -c "import json,sys;r=[x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable']];print(r[-1]['identifier'])")
-          DT=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys;d=[x['identifier'] for x in json.load(sys.stdin)['devicetypes'] if x['name'].startswith('iPhone') and 'Pro' in x['name'] and 'Max' not in x['name']];print(d[-1])")
-          UDID=$(xcrun simctl create "MC Chat QA" "$DT" "$RT")
-          echo "Simulator $UDID ($DT on $RT)"
+          # This run's own iPhone Pro; the clean-up step deletes it.
+          UDID=$(bash tools/ci/studio_ci.sh sim main "Pro") || exit 1
+          echo "Simulator $UDID ($(cat "$RUNNER_TEMP/sim-pick.txt"))"
           xcrun simctl boot "$UDID"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
@@ -57,6 +58,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -only-testing:IntegrationTests/MCNoPromptsTests \
             -resultBundlePath build/shots.xcresult \
+            -derivedDataPath build/dd -clonedSourcePackagesDirPath "$SPM_DIR" \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             > test.log 2>&1 || FAILED=1
           # XCTest logs typed text; scrub the password before anything is printed or uploaded.
@@ -96,3 +98,10 @@ jobs:
           name: test-log
           path: test.log
           if-no-files-found: ignore
+
+      # MIS-282: the Studio is persistent. Last step, so the uploads above still find their files.
+      - name: Clean up the Studio (simulator, build tree, lock)
+        if: always()
+        run: |
+          rm -rf shots raw test.log
+          bash tools/ci/studio_ci.sh cleanup
