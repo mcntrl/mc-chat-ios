@@ -47,6 +47,17 @@ jobs:
           xcrun simctl boot "$UDID"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
+      - name: Theme and app icon unit tests (MIS-291)
+        run: |
+          set -o pipefail
+          xcodebuild test -project ElementX.xcodeproj -scheme UnitTests \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -only-testing:UnitTests/MCThemeTests \
+            -derivedDataPath build/dd -clonedSourcePackagesDirPath "$SPM_DIR" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            > unit.log 2>&1 || { grep -E "error:|failed|XCTAssert" unit.log | sort -u | head -60; tail -30 unit.log; exit 1; }
+          grep -E "Test Case .*(passed|failed)|Executed" unit.log | tail -8
+
       - name: Sign in and screenshot
         env:
           TEST_RUNNER_MC_QA_USERNAME: rocket-qa
@@ -96,12 +107,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-log
-          path: test.log
+          path: |
+            test.log
+            unit.log
           if-no-files-found: ignore
 
       # MIS-282: the Studio is persistent. Last step, so the uploads above still find their files.
       - name: Clean up the Studio (simulator, build tree, lock)
         if: always()
         run: |
-          rm -rf shots raw test.log
+          rm -rf shots raw test.log unit.log
           bash tools/ci/studio_ci.sh cleanup
