@@ -103,6 +103,9 @@ class MCNoPromptsTests: XCTestCase {
         // No room-list screenshot: rocket-qa is a member of real client rooms (QA-rooms-only rule for artefacts).
         XCTAssertFalse(app.buttons[A11yIdentifiers.homeScreen.recoveryKeyConfirmationBannerContinue].exists)
 
+        // MIS-293: open a room and go back (button and swipe), three times, on the default theme.
+        openRoomAndBack(theme: "mission_control")
+
         // Settings: no Encryption / secure backup row.
         home.tap()
         let logout = app.buttons[A11yIdentifiers.settingsScreen.logout]
@@ -117,6 +120,15 @@ class MCNoPromptsTests: XCTestCase {
         XCTAssertFalse(app.buttons[A11yIdentifiers.settingsScreen.secureBackup].exists, "Settings still shows Encryption")
 
         tourThemesAndIcons()
+
+        // MIS-293: the same open-room-and-back loop on a palette theme, then back to Mission Control.
+        selectTheme("freedom_7")
+        closeSettings()
+        openRoomAndBack(theme: "freedom_7")
+        home.tap()
+        XCTAssertTrue(app.buttons["mc-settings-theme"].waitForExistence(timeout: 20), "Settings did not reopen")
+        selectTheme("mission_control")
+
         for _ in 0..<5 where !logout.isHittable { app.swipeUp() }
         XCTAssertTrue(logout.waitForExistence(timeout: 10))
 
@@ -157,6 +169,68 @@ class MCNoPromptsTests: XCTestCase {
         sleep(1)
         shot("app-icons")
         app.buttons["Done"].firstMatch.tap()
+    }
+
+    /// MIS-293: build 16 crashed every time a room was left (back button or swipe back, iPhone Duo folded). Opens a QA
+    /// room from the room list and leaves it three times, alternating the back button and the edge swipe, and fails if
+    /// the app is no longer running. No screenshots and no room names in any message: rocket-qa is in real client rooms.
+    private func openRoomAndBack(theme: String) {
+        let home = app.buttons[A11yIdentifiers.homeScreen.userAvatar]
+        XCTAssertTrue(home.waitForExistence(timeout: 20), "Room list not showing before the room loop (\(theme))")
+        let prefix = A11yIdentifiers.homeScreen.roomNamePrefix + ":"
+        let qaRoom = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@",
+                                                      prefix + "QA", prefix + "Rocket QA")).firstMatch
+        for _ in 0..<6 where !qaRoom.exists { app.swipeUp() }
+        XCTAssertTrue(qaRoom.waitForExistence(timeout: 30), "No QA room in the room list")
+        for pass in 1...3 {
+            for _ in 0..<6 where !qaRoom.isHittable { app.swipeDown() }
+            qaRoom.tap()
+            let composer = app.textViews[A11yIdentifiers.roomScreen.messageComposer].firstMatch
+            XCTAssertTrue(composer.waitForExistence(timeout: 30), "Room did not open (\(theme), pass \(pass))")
+            sleep(2) // let the timeline load, as a person would
+            let viaButton = pass != 2
+            if viaButton {
+                let back = app.buttons.matching(identifier: "BackButton").firstMatch
+                if back.waitForExistence(timeout: 5) {
+                    back.tap()
+                } else {
+                    app.navigationBars.buttons.firstMatch.tap()
+                }
+            } else {
+                let window = app.windows.firstMatch
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+                    .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
+            }
+            sleep(3)
+            XCTAssertEqual(app.state, .runningForeground,
+                           "App stopped after leaving the room (\(theme), pass \(pass), \(viaButton ? "back button" : "swipe back"))")
+            XCTAssertTrue(home.waitForExistence(timeout: 15),
+                          "Room list did not come back (\(theme), pass \(pass), \(viaButton ? "back button" : "swipe back"))")
+        }
+    }
+
+    private func selectTheme(_ id: String) {
+        let themeRow = app.buttons["mc-settings-theme"].firstMatch
+        for _ in 0..<5 where !themeRow.isHittable { app.swipeDown() }
+        XCTAssertTrue(themeRow.waitForExistence(timeout: 10), "Settings has no Theme row")
+        themeRow.tap()
+        let row = app.buttons["mc-theme-\(id)"].firstMatch
+        for _ in 0..<3 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Theme picker has no \(id)")
+        row.tap()
+        sleep(1)
+        app.buttons["Done"].firstMatch.tap()
+    }
+
+    /// Settings is a sheet over the room list: its close button, else swipe it down.
+    private func closeSettings() {
+        let done = app.buttons[A11yIdentifiers.settingsScreen.done].firstMatch
+        if done.waitForExistence(timeout: 5) {
+            done.tap()
+        } else {
+            app.swipeDown(velocity: .fast)
+        }
+        sleep(1)
     }
 
     /// The system "Save Password?" alert belongs to SpringBoard (or the Passwords UI), not the app.
