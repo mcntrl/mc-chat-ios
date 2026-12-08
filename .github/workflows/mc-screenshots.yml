@@ -6,6 +6,10 @@ name: Screenshots (no encryption prompts)
 
 on:
   workflow_dispatch:
+    inputs:
+      device:
+        description: "Simulator to prefer (comma list, first match wins), e.g. Duo or Pro"
+        default: "Duo,Pro"
 
 concurrency:
   group: screenshots-${{ github.ref }}
@@ -42,10 +46,11 @@ jobs:
         id: sim
         run: |
           # This run's own iPhone Pro; the clean-up step deletes it.
-          UDID=$(bash tools/ci/studio_ci.sh sim main "Pro") || exit 1
+          UDID=$(bash tools/ci/studio_ci.sh sim main "${{ inputs.device || 'Duo,Pro' }}") || exit 1
           echo "Simulator $UDID ($(cat "$RUNNER_TEMP/sim-pick.txt"))"
           xcrun simctl boot "$UDID"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          touch "$RUNNER_TEMP/crash-marker" # MIS-293: crash reports newer than this belong to this run
 
       - name: Sign in and screenshot
         env:
@@ -67,6 +72,37 @@ jobs:
           grep -E "Test Case .*(passed|failed|skipped)|Executed" test.log | tail -5
           exit ${FAILED:-0}
 
+      # MIS-293: if the app crashed, print the crashing thread from the simulator's crash report (symbols and image
+      # names only: no memory, no screen content). The report itself never leaves the Studio.
+      - name: Crash report (app crashes only)
+        if: always()
+        run: |
+          find "$HOME/Library/Logs/DiagnosticReports" -name '*.ips' -newer "$RUNNER_TEMP/crash-marker" 2>/dev/null | while read -r f; do
+            python3 - "$f" <<'EOF'
+          import json, sys
+          raw = open(sys.argv[1], errors="replace").read()
+          head, _, body = raw.partition("\n")
+          h = json.loads(head)
+          if "ElementX" not in raw[:4000] and "wearemissioncontrol" not in raw[:4000]:
+              sys.exit(0)
+          b = json.loads(body)
+          imgs = b.get("usedImages", [])
+          ex = b.get("exception", {})
+          print("== crash", h.get("app_name"), h.get("bundleID"), h.get("timestamp"), ex.get("type"), ex.get("signal"), ex.get("codes", ""))
+          term = b.get("termination", {})
+          print("termination:", term.get("indicator", ""), (term.get("details") or [""])[:1])
+          asi = b.get("asi") or {}
+          for k, v in asi.items():
+              print("asi", k, str(v)[:600])
+          t = b["threads"][b.get("faultingThread", 0)]
+          print("queue:", t.get("queue", ""))
+          for i, fr in enumerate(t.get("frames", [])[:60]):
+              img = imgs[fr["imageIndex"]].get("name", "?") if fr.get("imageIndex") is not None and fr["imageIndex"] < len(imgs) else "?"
+              print(f"{i:2} {img:28} {fr.get('symbol', hex(fr.get('imageOffset', 0)))}")
+          EOF
+            rm -f "$f"
+          done
+
       - name: Export screenshots
         if: always()
         run: |
@@ -79,6 +115,11 @@ jobs:
           for test in m:
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
+                  # Only the test's own PNG shots: Xcode's failure-triage dumps are text (screen contents) and
+                  # their names contain characters upload-artifact rejects.
+                  if not name.lower().endswith(".png"):
+                      continue
+                  name = "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
                   shutil.copy(os.path.join("raw", a["exportedFileName"]), os.path.join("shots", name))
           print("\n".join(sorted(os.listdir("shots"))))
           EOF
@@ -96,12 +137,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-log
-          path: test.log
+          # unit.log only: test.log carries accessibility dumps of the room list (real rooms); it stays on the Studio.
+          path: unit.log
           if-no-files-found: ignore
 
       # MIS-282: the Studio is persistent. Last step, so the uploads above still find their files.
       - name: Clean up the Studio (simulator, build tree, lock)
         if: always()
         run: |
-          rm -rf shots raw test.log
+          rm -rf shots raw test.log unit.log
           bash tools/ci/studio_ci.sh cleanup

@@ -91,7 +91,7 @@ class MCNoPromptsTests: XCTestCase {
                 let s = springboard.buttons[label].firstMatch
                 if b.exists || s.exists {
                     intermediate += 1
-                    shot("intermediate-\(intermediate)-\(label.replacingOccurrences(of: " ", with: "_"))")
+                    // no screenshot: the room list can be behind these
                     (b.exists ? b : s).tap()
                     break
                 }
@@ -101,11 +101,14 @@ class MCNoPromptsTests: XCTestCase {
         XCTAssertTrue(home.exists, "Room list never appeared")
         sleep(6) // let the room list and any banners settle
         if let phrase = forbiddenOnScreen() {
-            shot("FORBIDDEN-home-\(phrase)")
+            // no screenshot over the room list
             XCTFail("Encryption/verification banner on the room list: \(phrase)")
         }
-        shot("room-list")
+        // no room-list screenshot (real client rooms)
         XCTAssertFalse(app.buttons[A11yIdentifiers.homeScreen.recoveryKeyConfirmationBannerContinue].exists)
+
+        // MIS-293 bisect: the room loop on the pre-MIS-291 code built with the Studio's SDK.
+        openRoomAndBack(theme: "pre-MIS-291")
 
         // Settings: no Encryption / secure backup row.
         home.tap()
@@ -127,4 +130,42 @@ class MCNoPromptsTests: XCTestCase {
         XCTAssertTrue(signIn.waitForExistence(timeout: 30))
         shot("signed-out")
     }
+    /// MIS-293: build 16 crashed every time a room was left (back button or swipe back, iPhone Duo folded). Opens a QA
+    /// room from the room list and leaves it three times, alternating the back button and the edge swipe, and fails if
+    /// the app is no longer running. No screenshots and no room names in any message: rocket-qa is in real client rooms.
+    private func openRoomAndBack(theme: String) {
+        let home = app.buttons[A11yIdentifiers.homeScreen.userAvatar]
+        XCTAssertTrue(home.waitForExistence(timeout: 20), "Room list not showing before the room loop (\(theme))")
+        let prefix = A11yIdentifiers.homeScreen.roomNamePrefix + ":"
+        let qaRoom = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@",
+                                                      prefix + "QA", prefix + "Rocket QA")).firstMatch
+        for _ in 0..<6 where !qaRoom.exists { app.swipeUp() }
+        XCTAssertTrue(qaRoom.waitForExistence(timeout: 30), "No QA room in the room list")
+        for pass in 1...3 {
+            for _ in 0..<6 where !qaRoom.isHittable { app.swipeDown() }
+            qaRoom.tap()
+            let composer = app.textViews[A11yIdentifiers.roomScreen.messageComposer].firstMatch
+            XCTAssertTrue(composer.waitForExistence(timeout: 30), "Room did not open (\(theme), pass \(pass))")
+            sleep(2) // let the timeline load, as a person would
+            let viaButton = pass != 2
+            if viaButton {
+                let back = app.buttons.matching(identifier: "BackButton").firstMatch
+                if back.waitForExistence(timeout: 5) {
+                    back.tap()
+                } else {
+                    app.navigationBars.buttons.firstMatch.tap()
+                }
+            } else {
+                let window = app.windows.firstMatch
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+                    .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
+            }
+            sleep(3)
+            XCTAssertEqual(app.state, .runningForeground,
+                           "App stopped after leaving the room (\(theme), pass \(pass), \(viaButton ? "back button" : "swipe back"))")
+            XCTAssertTrue(home.waitForExistence(timeout: 15),
+                          "Room list did not come back (\(theme), pass \(pass), \(viaButton ? "back button" : "swipe back"))")
+        }
+    }
+
 }
