@@ -90,6 +90,11 @@ jobs:
           for test in m:
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
+                  # Only the test's own PNG shots: Xcode's failure-triage dumps are text (screen contents) and
+                  # their names contain characters upload-artifact rejects.
+                  if not name.lower().endswith(".png"):
+                      continue
+                  name = "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
                   shutil.copy(os.path.join("raw", a["exportedFileName"]), os.path.join("shots", name))
           print("\n".join(sorted(os.listdir("shots"))))
           EOF

@@ -110,14 +110,18 @@ class MCNoPromptsTests: XCTestCase {
         // Settings: no Encryption / secure backup row.
         home.tap()
         let logout = app.buttons[A11yIdentifiers.settingsScreen.logout]
-        XCTAssertTrue(logout.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["mc-settings-theme"].waitForExistence(timeout: 20), "Settings did not open")
         shot("settings")
+        // MIS-291 added rows above Sign out; the list is lazy, so scroll until it is built.
+        for _ in 0..<5 where !logout.exists { app.swipeUp() }
+        XCTAssertTrue(logout.waitForExistence(timeout: 5), "Settings has no Sign out")
         XCTAssertFalse(app.buttons[A11yIdentifiers.settingsScreen.secureBackup].exists, "Settings still shows Encryption")
         app.swipeUp()
         shot("settings-bottom")
         XCTAssertFalse(app.buttons[A11yIdentifiers.settingsScreen.secureBackup].exists, "Settings still shows Encryption")
 
         tourThemesAndIcons()
+        for _ in 0..<5 where !logout.isHittable { app.swipeUp() }
         XCTAssertTrue(logout.waitForExistence(timeout: 10))
 
         // Sign out: plain confirmation only (also removes the CI device from rocket-qa).
@@ -135,7 +139,7 @@ class MCNoPromptsTests: XCTestCase {
     /// app icon grid. Settings and pickers only: no room names in these shots. Restores Mission Control afterwards.
     private func tourThemesAndIcons() {
         let themeRow = app.buttons["mc-settings-theme"].firstMatch
-        for _ in 0..<4 where !themeRow.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !themeRow.isHittable { app.swipeDown() } // the test leaves Settings scrolled to the bottom
         XCTAssertTrue(themeRow.waitForExistence(timeout: 10), "Settings has no Theme row")
         themeRow.tap()
         let ids = ["mission_control", "freedom_7", "liberty_bell_7", "friendship_7", "sigma_7", "deep_field", "voyager", "vacuum"]
@@ -157,6 +161,5 @@ class MCNoPromptsTests: XCTestCase {
         sleep(1)
         shot("app-icons")
         app.buttons["Done"].firstMatch.tap()
-        for _ in 0..<4 { app.swipeDown() }
     }
 }
