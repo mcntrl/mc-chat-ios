@@ -6,31 +6,37 @@
 import Compound
 @testable import ElementX
 import SwiftUI
-import XCTest
+import Testing
+import UIKit
 
 @MainActor
-final class MCThemeTests: XCTestCase {
+@Suite(.serialized)
+final class MCThemeTests {
     private let styles: [UIUserInterfaceStyle] = [.light, .dark]
     // Compound's colour stores are app-wide singletons (no public init): restore the saved theme afterwards.
     private let colors = Color.compound
     private let uiColors = UIColor.compound
 
-    override func tearDown() {
+    private func restore() {
         MCTheme.with(id: UserDefaults.standard.string(forKey: MCTheme.defaultsKey)).apply(colors: colors, uiColors: uiColors)
     }
 
+    @Test
     func testThemeIDsAreUniqueAndDefaultIsMissionControl() {
-        XCTAssertEqual(Set(MCTheme.all.map(\.id)).count, MCTheme.all.count)
-        XCTAssertEqual(MCTheme.with(id: nil), .missionControl)
-        XCTAssertEqual(MCTheme.with(id: "no-such-theme"), .missionControl)
-        XCTAssertGreaterThanOrEqual(MCTheme.all.count, 8)
+        defer { restore() }
+        #expect(Set(MCTheme.all.map(\.id)).count == MCTheme.all.count)
+        #expect(MCTheme.with(id: nil) == .missionControl)
+        #expect(MCTheme.with(id: "no-such-theme") == .missionControl)
+        #expect(MCTheme.all.count >= 8)
     }
 
+    @Test
     func testEveryThemeResolvesEveryToken() {
+        defer { restore() }
         for theme in MCTheme.all {
             theme.apply(colors: colors, uiColors: uiColors)
             let hasPalette = theme.dark != nil
-            XCTAssertEqual(hasPalette, theme.light != nil, "\(theme.id): needs both a light and a dark palette, or neither")
+            #expect(hasPalette == (theme.light != nil), "\(theme.id): needs both a light and a dark palette, or neither")
 
             var pairs = MCThemeTokens.accent + MCThemeTokens.accentDeep + MCThemeTokens.accentSubtle
             if hasPalette { pairs += MCThemeTokens.surfaces.map(\.0) }
@@ -38,40 +44,44 @@ final class MCThemeTests: XCTestCase {
                 let traits = UITraitCollection(userInterfaceStyle: style)
                 for (_, uiKit) in pairs {
                     var a: CGFloat = 0
-                    XCTAssertTrue(uiColors[dynamicMember: uiKit].resolvedColor(with: traits).getRed(nil, green: nil, blue: nil, alpha: &a),
-                                  "\(theme.id) \(uiKit) does not resolve to RGB")
-                    XCTAssertEqual(a, 1, accuracy: 0.001, "\(theme.id) \(uiKit) is not opaque in \(style.rawValue)")
+                    let resolved = uiColors[dynamicMember: uiKit].resolvedColor(with: traits).getRed(nil, green: nil, blue: nil, alpha: &a)
+                    #expect(resolved, "\(theme.id) \(uiKit) does not resolve to RGB")
+                    #expect(abs(a - 1) < 0.001, "\(theme.id) \(uiKit) is not opaque in \(style.rawValue)")
                 }
                 if hasPalette, let palette = style == .dark ? theme.dark : theme.light {
                     let canvas = uiColors.bgCanvasDefault.resolvedColor(with: traits)
-                    XCTAssertTrue(canvas.isEqual(UIColor(mcARGB: palette.background).resolvedColor(with: traits)),
+                    #expect(canvas.isEqual(UIColor(mcARGB: palette.background).resolvedColor(with: traits)),
                                   "\(theme.id): canvas does not follow the palette in \(style.rawValue)")
-                    XCTAssertGreaterThan(contrast(UIColor(mcARGB: palette.text), UIColor(mcARGB: palette.background)), 7,
+                    #expect(contrast(UIColor(mcARGB: palette.text), UIColor(mcARGB: palette.background)) > 7,
                                          "\(theme.id): body text contrast below AAA in \(style.rawValue)")
                 }
             }
-            XCTAssertEqual(colors.bubbleOutgoingOverride != nil, hasPalette, "\(theme.id): bubbles must follow the theme")
-            XCTAssertEqual(colors.bubbleIncomingOverride != nil, hasPalette, "\(theme.id): bubbles must follow the theme")
+            #expect((colors.bubbleOutgoingOverride != nil) == hasPalette, "\(theme.id): bubbles must follow the theme")
+            #expect((colors.bubbleIncomingOverride != nil) == hasPalette, "\(theme.id): bubbles must follow the theme")
         }
     }
 
+    @Test
     func testSwitchingBackToMissionControlClearsSurfaceOverrides() {
+        defer { restore() }
         MCTheme.missionControl.apply(colors: colors, uiColors: uiColors)
         let stock = uiColors.bgCanvasDefault.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
         MCTheme.with(id: "sigma_7").apply(colors: colors, uiColors: uiColors)
         MCTheme.missionControl.apply(colors: colors, uiColors: uiColors)
-        XCTAssertTrue(uiColors.bgCanvasDefault.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)).isEqual(stock))
-        XCTAssertNil(colors.bubbleOutgoingOverride)
+        #expect(uiColors.bgCanvasDefault.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)).isEqual(stock))
+        #expect(colors.bubbleOutgoingOverride == nil)
     }
 
+    @Test
     func testEveryAppIconIsBuiltIn() {
-        XCTAssertEqual(Set(MCAppIcon.all.map(\.id)).count, MCAppIcon.all.count)
+        defer { restore() }
+        #expect(Set(MCAppIcon.all.map(\.id)).count == MCAppIcon.all.count)
         let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
         let alternates = (icons?["CFBundleAlternateIcons"] as? [String: Any]) ?? [:]
         for icon in MCAppIcon.all {
-            XCTAssertNotNil(UIImage(named: icon.previewName, in: .main, with: nil), "\(icon.id): no picker preview")
+            #expect(UIImage(named: icon.previewName, in: .main, with: nil) != nil, "\(icon.id): no picker preview")
             if let name = icon.alternateName {
-                XCTAssertNotNil(alternates[name], "\(name) is not registered (ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES)")
+                #expect(alternates[name] != nil, "\(name) is not registered (ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES)")
             }
         }
     }
