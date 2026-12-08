@@ -180,11 +180,11 @@ class MCNoPromptsTests: XCTestCase {
         let prefix = A11yIdentifiers.homeScreen.roomNamePrefix + ":"
         let qaRoom = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@",
                                                       prefix + "QA", prefix + "Rocket QA")).firstMatch
-        for _ in 0..<6 where !qaRoom.exists { app.swipeUp() }
         XCTAssertTrue(qaRoom.waitForExistence(timeout: 30), "No QA room in the room list")
         for pass in 1...3 {
-            for _ in 0..<6 where !qaRoom.isHittable { app.swipeDown() }
-            qaRoom.tap()
+            bringOnScreen(qaRoom)
+            print("MIS-293 tap: hittable \(qaRoom.isHittable), y \(Int(qaRoom.frame.midY)) of \(Int(app.windows.firstMatch.frame.height))")
+            qaRoom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             // The room header is there whatever the composer mode (plain or rich text) or permissions.
             let header = app.descendants(matching: .any)[A11yIdentifiers.roomScreen.name].firstMatch
             let composer = app.descendants(matching: .any)[A11yIdentifiers.roomScreen.messageComposer].firstMatch
@@ -220,6 +220,16 @@ class MCNoPromptsTests: XCTestCase {
         let ids = app.descendants(matching: .any).allElementsBoundByIndex.prefix(400).map(\.identifier)
             .filter { ($0.hasPrefix("room-") || $0 == "BackButton" || $0.hasPrefix("home_screen-") && !$0.contains(":")) }
         return "window \(Int(frame.width))x\(Int(frame.height)), ids \(Array(Set(ids)).sorted())"
+    }
+
+    /// Scrolls the room list until `element` sits in the middle band of the window (clear of the nav bar and tab bar).
+    private func bringOnScreen(_ element: XCUIElement) {
+        let height = app.windows.firstMatch.frame.height
+        for _ in 0..<10 {
+            let y = element.frame.midY
+            if element.isHittable, y > height * 0.2, y < height * 0.8 { return }
+            if y >= height * 0.8 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
+        }
     }
 
     private func selectTheme(_ id: String) {
