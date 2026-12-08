@@ -102,6 +102,14 @@ enum MCThemeTokens {
 }
 
 nonisolated extension UIColor {
+    /// A light/dark colour from two resolved colours. MIS-293: the target defaults to MainActor isolation, so a
+    /// `UIColor { traits in ... }` written in main-actor code gets a runtime isolation check, and SwiftUI resolves
+    /// colours on its async render thread: build 16 trapped there on leaving a room. Every MC trait provider goes
+    /// through here (a nonisolated context, capturing only Sendable colours). Do not write `UIColor { ... }` elsewhere.
+    static func mcStyled(dark: UIColor, light: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+
     convenience init(mcARGB v: UInt32) {
         self.init(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
                   blue: CGFloat(v & 0xFF) / 255, alpha: CGFloat((v >> 24) & 0xFF) / 255)
@@ -120,7 +128,7 @@ extension MCTheme {
     /// A colour that follows light/dark: `pick` reads the palette for the current style.
     func dynamic(_ pick: @escaping @Sendable (MCPalette, Bool) -> UIColor) -> UIColor? {
         guard let dark, let light else { return nil }
-        return UIColor { $0.userInterfaceStyle == .dark ? pick(dark, true) : pick(light, false) }
+        return .mcStyled(dark: pick(dark, true), light: pick(light, false))
     }
 
     var accentColor: UIColor { dynamic { p, _ in UIColor(mcARGB: p.accent) } ?? MissionControl.orange }

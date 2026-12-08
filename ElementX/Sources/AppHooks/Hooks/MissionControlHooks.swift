@@ -21,9 +21,8 @@ enum MissionControl {
 
     static let orange = UIColor(red: 1.0, green: 0x4A / 255, blue: 0x1C / 255, alpha: 1)
     static let orangeDeep = UIColor(red: 0xD9 / 255, green: 0x3A / 255, blue: 0x10 / 255, alpha: 1)
-    static let orangeSubtle = UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0x3A / 255, green: 0x1A / 255, blue: 0x10 / 255, alpha: 1)
-        : UIColor(red: 1.0, green: 0xE4 / 255, blue: 0xDB / 255, alpha: 1) }
+    static let orangeSubtle = UIColor.mcStyled(dark: UIColor(red: 0x3A / 255, green: 0x1A / 255, blue: 0x10 / 255, alpha: 1),
+                                               light: UIColor(red: 1.0, green: 0xE4 / 255, blue: 0xDB / 255, alpha: 1))
 }
 
 struct MissionControlAppSettingsHook: AppSettingsHookProtocol {

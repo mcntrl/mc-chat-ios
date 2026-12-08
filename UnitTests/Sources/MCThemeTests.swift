@@ -61,6 +61,35 @@ final class MCThemeTests {
         }
     }
 
+    /// MIS-293: SwiftUI resolves colours on its async render thread. A trait provider that inherited main-actor
+    /// isolation trapped there (build 16, leaving a room). Resolve every theme colour off the main thread.
+    @Test
+    func testThemeColoursResolveOffTheMainThread() async {
+        defer { restore() }
+        var colours: [UIColor] = [MissionControl.orangeSubtle]
+        for theme in MCTheme.all {
+            theme.apply(colors: colors, uiColors: uiColors)
+            colours += [theme.accentColor, theme.accentDeepColor, theme.accentSubtleColor]
+            colours += [theme.bubbleIncoming, theme.bubbleOutgoing].compactMap { $0 }
+            let pairs = MCThemeTokens.accent + MCThemeTokens.accentDeep + MCThemeTokens.accentSubtle + MCThemeTokens.surfaces.map(\.0)
+            colours += pairs.map { uiColors[dynamicMember: $0.1] }
+        }
+        let all = colours
+        let resolved = await Task.detached {
+            var count = 0
+            for colour in all {
+                for style in [UIUserInterfaceStyle.light, .dark] {
+                    var alpha: CGFloat = 0
+                    if colour.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(nil, green: nil, blue: nil, alpha: &alpha) {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }.value
+        #expect(resolved == all.count * 2)
+    }
+
     @Test
     func testSwitchingBackToMissionControlClearsSurfaceOverrides() {
         defer { restore() }
