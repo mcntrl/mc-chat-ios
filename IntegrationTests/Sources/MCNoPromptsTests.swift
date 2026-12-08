@@ -161,7 +161,7 @@ class MCNoPromptsTests: XCTestCase {
 
     /// The system "Save Password?" alert belongs to SpringBoard (or the Passwords UI), not the app.
     private func dismissSavePassword(_ springboard: XCUIApplication) {
-        for owner in [app, springboard] {
+        for owner in [app!, springboard] {
             let notNow = owner.buttons["Not Now"].firstMatch
             if notNow.exists { notNow.tap(); return }
         }
