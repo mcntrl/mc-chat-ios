@@ -112,9 +112,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-log
-          path: |
-            test.log
-            unit.log
+          # unit.log only: test.log carries accessibility dumps of the room list (real rooms); it stays on the Studio.
+          path: unit.log
           if-no-files-found: ignore
 
       # MIS-282: the Studio is persistent. Last step, so the uploads above still find their files.

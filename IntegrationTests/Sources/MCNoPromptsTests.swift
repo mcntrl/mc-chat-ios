@@ -79,19 +79,15 @@ class MCNoPromptsTests: XCTestCase {
         var intermediate = 0
         while !home.exists, Date() < deadline {
             if let phrase = forbiddenOnScreen() {
-                shot("FORBIDDEN-\(phrase)")
                 XCTFail("Encryption/verification prompt shown after login: \(phrase)")
                 return
             }
-            if app.buttons["Save Password"].exists || app.buttons["Not Now"].exists {
-                app.buttons["Not Now"].firstMatch.tap()
-            }
+            dismissSavePassword(springboard)
             for label in Self.skipLabels {
                 let b = app.buttons[label].firstMatch
                 let s = springboard.buttons[label].firstMatch
                 if b.exists || s.exists {
-                    intermediate += 1
-                    shot("intermediate-\(intermediate)-\(label.replacingOccurrences(of: " ", with: "_"))")
+                    intermediate += 1 // no screenshot: the room list (real rooms) can be behind these
                     (b.exists ? b : s).tap()
                     break
                 }
@@ -100,11 +96,11 @@ class MCNoPromptsTests: XCTestCase {
         }
         XCTAssertTrue(home.exists, "Room list never appeared")
         sleep(6) // let the room list and any banners settle
+        dismissSavePassword(springboard) // iOS offers this late, over the room list, and it eats the avatar tap
         if let phrase = forbiddenOnScreen() {
-            shot("FORBIDDEN-home-\(phrase)")
             XCTFail("Encryption/verification banner on the room list: \(phrase)")
         }
-        shot("room-list")
+        // No room-list screenshot: rocket-qa is a member of real client rooms (QA-rooms-only rule for artefacts).
         XCTAssertFalse(app.buttons[A11yIdentifiers.homeScreen.recoveryKeyConfirmationBannerContinue].exists)
 
         // Settings: no Encryption / secure backup row.
@@ -161,5 +157,13 @@ class MCNoPromptsTests: XCTestCase {
         sleep(1)
         shot("app-icons")
         app.buttons["Done"].firstMatch.tap()
+    }
+
+    /// The system "Save Password?" alert belongs to SpringBoard (or the Passwords UI), not the app.
+    private func dismissSavePassword(_ springboard: XCUIApplication) {
+        for owner in [app, springboard] {
+            let notNow = owner.buttons["Not Now"].firstMatch
+            if notNow.exists { notNow.tap(); return }
+        }
     }
 }
