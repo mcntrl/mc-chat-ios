@@ -61,7 +61,7 @@ jobs:
             -derivedDataPath build/dd -clonedSourcePackagesDirPath "$SPM_DIR" \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             > unit.log 2>&1 || { grep -E "error:|failed|XCTAssert" unit.log | sort -u | head -60; tail -30 unit.log; exit 1; }
-          grep -E "Test Case .*(passed|failed)|Executed" unit.log | tail -8
+          grep -E "Test Case .*(passed|failed)|Executed|^[✔✘] Test" unit.log | tail -12 # XCTest and Swift Testing lines
 
       - name: Sign in and screenshot
         env:
