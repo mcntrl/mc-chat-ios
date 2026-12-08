@@ -56,24 +56,9 @@ struct MissionControlAppSettingsHook: AppSettingsHookProtocol {
 }
 
 struct MissionControlCompoundHook: CompoundHookProtocol {
+    /// MIS-291: the saved theme (default Mission Control = MC orange on Element's neutrals). Live changes go through
+    /// MCAppearance.select; see MissionControlAppearance.swift.
     func override(colors: CompoundColors, uiColors: CompoundUIColors) {
-        let accent: [(KeyPath<CompoundColorTokens, Color>, KeyPath<CompoundUIColorTokens, UIColor> & Sendable, UIColor)] = [
-            (\.textActionAccent, \.textActionAccent, MissionControl.orange),
-            (\.iconAccentPrimary, \.iconAccentPrimary, MissionControl.orange),
-            (\.iconAccentTertiary, \.iconAccentTertiary, MissionControl.orange),
-            (\.borderAccentPrimary, \.borderAccentPrimary, MissionControl.orange),
-            (\.bgAccentRest, \.bgAccentRest, MissionControl.orange),
-            (\.bgAccentHovered, \.bgAccentHovered, MissionControl.orangeDeep),
-            (\.bgAccentPressed, \.bgAccentPressed, MissionControl.orangeDeep),
-            (\.bgAccentSelected, \.bgAccentSelected, MissionControl.orangeSubtle),
-            (\.bgAccentSubtle, \.bgAccentSubtle, MissionControl.orangeSubtle),
-            (\.bgBadgeAccent, \.bgBadgeAccent, MissionControl.orangeSubtle),
-            (\.textBadgeAccent, \.textBadgeAccent, MissionControl.orange),
-            (\.borderAccentSubtle, \.borderAccentSubtle, MissionControl.orange)
-        ]
-        for (swiftUI, uiKit, color) in accent {
-            colors.override(swiftUI, with: Color(uiColor: color))
-            uiColors.override(uiKit, with: color)
-        }
+        MCTheme.with(id: UserDefaults.standard.string(forKey: MCTheme.defaultsKey)).apply(colors: colors, uiColors: uiColors)
     }
 }

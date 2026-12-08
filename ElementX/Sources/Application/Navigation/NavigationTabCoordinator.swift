@@ -411,6 +411,7 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
                 .accessibilityIdentifier(module.details.accessibilityIdentifier ?? "")
             }
         }
+        .tint(.compound.textActionAccent) // Mission Control (MIS-291): selected tab follows the theme accent.
         .backportTabBarMinimizeBehaviorOnScrollDown()
         .backportTabViewSearchActivationOnSearchTabSelection()
         .introspect(.tabView, on: .supportedVersions, customize: configureAppearance)

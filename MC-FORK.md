@@ -29,3 +29,18 @@ Rebase: `git fetch upstream --tags && git rebase release/<new>` and resolve the 
   capabilities, a temporary Apple Distribution cert revoked at job end, App Store profiles), because
   xcodebuild's -allowProvisioningUpdates key auth fails on the Xcode 27 runner ("Authentication failed").
   Upload is `xcrun altool` with the same key.
+
+## Themes and alternate app icons (MIS-291)
+
+- `ElementX/Sources/AppHooks/Hooks/MissionControlAppearance.swift`: theme catalogue (`MCTheme.all`, Capsule's house
+  palettes as light/dark pairs, default "Mission Control" = the original look), app icon catalogue (`MCAppIcon.all`),
+  `MCAppearance` (persists `mcTheme`, applies live through Compound's runtime overrides) and the two pickers.
+- `MissionControlHooks.swift`: `MissionControlCompoundHook` applies the saved theme at launch.
+- `compound-ios/.../CompoundColors.swift`: `_bgBubbleIncoming/_bgBubbleOutgoing` became computed with
+  `bubble*Override` so themes recolour bubbles. Re-apply on every Compound bump.
+- `SettingsScreen.swift`: Theme and App icon rows under Appearance (sheets). `NavigationTabCoordinator.swift`: tab tint.
+- `ElementX/SupportingFiles/target.yml`: `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`.
+- Icons: `python3 tools/mc/gen_alt_icons.py` recolours the mark cut from the primary icon into
+  `Assets.xcassets/MCAppIcons` (alternate appiconsets + 180 px picker previews).
+- Tests: `UnitTests/Sources/MCThemeTests.swift` (every token resolves in every theme, light and dark; text AAA; every
+  icon registered); `MCNoPromptsTests.tourThemesAndIcons` screenshots each theme and the icon grid.

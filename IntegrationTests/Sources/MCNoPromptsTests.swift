@@ -117,6 +117,9 @@ class MCNoPromptsTests: XCTestCase {
         shot("settings-bottom")
         XCTAssertFalse(app.buttons[A11yIdentifiers.settingsScreen.secureBackup].exists, "Settings still shows Encryption")
 
+        tourThemesAndIcons()
+        XCTAssertTrue(logout.waitForExistence(timeout: 10))
+
         // Sign out: plain confirmation only (also removes the CI device from rocket-qa).
         logout.tap()
         let confirm = app.alerts.firstMatch.buttons[A11yIdentifiers.alertInfo.primaryButton].firstMatch
@@ -126,5 +129,34 @@ class MCNoPromptsTests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(signIn.waitForExistence(timeout: 30))
         shot("signed-out")
+    }
+
+    /// MIS-291: pick every theme (screenshot of the picker in each, light and dark sides via the swatch), then show the
+    /// app icon grid. Settings and pickers only: no room names in these shots. Restores Mission Control afterwards.
+    private func tourThemesAndIcons() {
+        let themeRow = app.buttons["mc-settings-theme"].firstMatch
+        for _ in 0..<4 where !themeRow.isHittable { app.swipeUp() }
+        XCTAssertTrue(themeRow.waitForExistence(timeout: 10), "Settings has no Theme row")
+        themeRow.tap()
+        let ids = ["mission_control", "freedom_7", "liberty_bell_7", "friendship_7", "sigma_7", "deep_field", "voyager", "vacuum"]
+        for id in ids {
+            let row = app.buttons["mc-theme-\(id)"].firstMatch
+            for _ in 0..<3 where !row.isHittable { app.swipeUp() }
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "Theme picker has no \(id)")
+            row.tap()
+            sleep(1)
+            shot("theme-\(id)")
+        }
+        app.buttons["mc-theme-mission_control"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+
+        let iconRow = app.buttons["mc-settings-app-icon"].firstMatch
+        XCTAssertTrue(iconRow.waitForExistence(timeout: 10), "Settings has no App icon row")
+        iconRow.tap()
+        XCTAssertTrue(app.buttons["mc-icon-ice"].waitForExistence(timeout: 10), "App icon picker incomplete")
+        sleep(1)
+        shot("app-icons")
+        app.buttons["Done"].firstMatch.tap()
+        for _ in 0..<4 { app.swipeDown() }
     }
 }

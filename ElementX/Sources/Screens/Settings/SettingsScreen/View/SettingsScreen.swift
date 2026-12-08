@@ -12,6 +12,8 @@ import SwiftUI
 
 struct SettingsScreen: View {
     @Bindable var context: SettingsScreenViewModel.Context
+    @State private var mcPicker: MCPicker? // Mission Control (MIS-291)
+    private enum MCPicker: String, Identifiable { case theme, icon; var id: String { rawValue } }
     
     var body: some View {
         Form {
@@ -38,6 +40,12 @@ struct SettingsScreen: View {
             }
             .presentationDetents([.medium])
             .presentationBackground(.compound.bgCanvasDefault)
+        }
+        .sheet(item: $mcPicker) { picker in
+            switch picker {
+            case .theme: MCThemePickerView()
+            case .icon: MCAppIconPickerView()
+            }
         }
     }
     
@@ -177,6 +185,16 @@ struct SettingsScreen: View {
                                     icon: \.darkMode),
                     kind: .picker(selection: $context.appAppearance,
                                   items: AppAppearance.allCases.map { (title: $0.name, tag: $0) }))
+            
+            // Mission Control (MIS-291): theme and app icon pickers.
+            ListRow(label: .default(title: "Theme", icon: \.theme),
+                    details: .title(MCAppearance.shared.theme.name),
+                    kind: .navigationLink { mcPicker = .theme })
+                .accessibilityIdentifier("mc-settings-theme")
+            ListRow(label: .default(title: "App icon", icon: \.mobile),
+                    details: .title(MCAppIcon.all.first { $0.id == MCAppearance.shared.iconID }?.name ?? ""),
+                    kind: .navigationLink { mcPicker = .icon })
+                .accessibilityIdentifier("mc-settings-app-icon")
             
             ListRow(label: .default(title: L10n.commonMediaUploadQuality,
                                     icon: \.image),

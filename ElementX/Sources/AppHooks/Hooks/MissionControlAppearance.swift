@@ -1,0 +1,304 @@
+//
+// Mission Control Chat (MIS-291): themes and alternate app icons. Catalogues + pickers in one file; the upstream
+// touch points are listed in MC-FORK.md (grep -rn "MIS-291").
+//
+// Themes: the house families from Capsule (capsule ios/CapsuleCore Themes.swift, same palettes), paired dark + light
+// so the app's Appearance setting (System / Light / Dark) keeps working inside every theme. "Mission Control" is the
+// default and is exactly the pre-MIS-291 look: Element's neutrals with MC orange.
+//
+// App icons: adding one = a line in tools/mc/gen_alt_icons.py, re-run it, then a line in MCAppIcon.all.
+//
+
+import Compound
+import SwiftUI
+import UIKit
+
+// MARK: - Themes
+
+/// Eight colours, 0xAARRGGBB, as Capsule's Palette (minus `secondary`, which Compound has no slot for).
+nonisolated struct MCPalette: Hashable, Sendable {
+    let background: UInt32
+    let surface: UInt32
+    let surfaceHigh: UInt32
+    let text: UInt32
+    let textDim: UInt32
+    let accent: UInt32
+    let outline: UInt32
+}
+
+struct MCTheme: Identifiable, Hashable {
+    /// UserDefaults key for the selected theme (UI tests can force one with `-mcTheme <id>`).
+    static let defaultsKey = "mcTheme"
+
+    let id: String
+    let name: String
+    let tagline: String
+    /// nil = keep Element's own neutrals (the Mission Control default).
+    let dark: MCPalette?
+    let light: MCPalette?
+
+    static let missionControl = MCTheme(id: "mission_control", name: "Mission Control",
+                                        tagline: "MC orange on ink. The original.", dark: nil, light: nil)
+
+    static let all: [MCTheme] = [
+        missionControl,
+        MCTheme(id: "freedom_7", name: "Freedom 7", tagline: "Black capsule, retro-rocket orange / Pad 14 concrete",
+                dark: .init(background: 0xFF0E0F11, surface: 0xFF17191C, surfaceHigh: 0xFF222529, text: 0xFFF4F2EE, textDim: 0xFF9A9894, accent: 0xFFFF7A2E, outline: 0xFF2E3135),
+                light: .init(background: 0xFFF0EEEA, surface: 0xFFE5E2DC, surfaceHigh: 0xFFD8D4CC, text: 0xFF1B1916, textDim: 0xFF5E5951, accent: 0xFFB82D1A, outline: 0xFFCCC7BE)),
+        MCTheme(id: "liberty_bell_7", name: "Liberty Bell 7", tagline: "Atlantic deep blue / EVA suit and NASA blue",
+                dark: .init(background: 0xFF07111F, surface: 0xFF0E1A2C, surfaceHigh: 0xFF17253B, text: 0xFFE6EDF6, textDim: 0xFF8798AE, accent: 0xFFD9A15A, outline: 0xFF213149),
+                light: .init(background: 0xFFF2EFE7, surface: 0xFFE9E5DA, surfaceHigh: 0xFFDDD8CA, text: 0xFF16130E, textDim: 0xFF655E51, accent: 0xFF1F4FC9, outline: 0xFFD3CDBD)),
+        MCTheme(id: "friendship_7", name: "Friendship 7", tagline: "Sunrise gold on night blue / Skylab cream",
+                dark: .init(background: 0xFF0A1024, surface: 0xFF111933, surfaceHigh: 0xFF1B2545, text: 0xFFEEF0FA, textDim: 0xFF939BBA, accent: 0xFFFFC94A, outline: 0xFF263256),
+                light: .init(background: 0xFFF5EEDC, surface: 0xFFECE3CC, surfaceHigh: 0xFFE0D5B8, text: 0xFF2A2418, textDim: 0xFF6F6349, accent: 0xFF9C5F0E, outline: 0xFFD6CAAA)),
+        MCTheme(id: "sigma_7", name: "Sigma 7", tagline: "Graphite and instrument cyan / Splashdown foam",
+                dark: .init(background: 0xFF0C1013, surface: 0xFF141A1E, surfaceHigh: 0xFF1E262B, text: 0xFFE7EEF1, textDim: 0xFF8C9AA2, accent: 0xFF4FD6E8, outline: 0xFF29333A),
+                light: .init(background: 0xFFEFF5F7, surface: 0xFFE3ECEF, surfaceHigh: 0xFFD5E1E6, text: 0xFF0E1B22, textDim: 0xFF4D6069, accent: 0xFF00786C, outline: 0xFFC7D5DB)),
+        MCTheme(id: "deep_field", name: "Deep Field", tagline: "Violet nebula / White Room cobalt",
+                dark: .init(background: 0xFF0E0A1A, surface: 0xFF171127, surfaceHigh: 0xFF231A37, text: 0xFFEDE7FA, textDim: 0xFF9F94BC, accent: 0xFFB38CFF, outline: 0xFF2F2546),
+                light: .init(background: 0xFFFFFFFF, surface: 0xFFF4F5F8, surfaceHigh: 0xFFE8EAF0, text: 0xFF10131A, textDim: 0xFF5D6578, accent: 0xFF2119FF, outline: 0xFFDDE0E8)),
+        MCTheme(id: "voyager", name: "Voyager", tagline: "Golden record on the dark / Aurora 7 dawn paper",
+                dark: .init(background: 0xFF000000, surface: 0xFF0F0C05, surfaceHigh: 0xFF1C170B, text: 0xFFF7EFDC, textDim: 0xFFA69A7E, accent: 0xFFFFB020, outline: 0xFF292110),
+                light: .init(background: 0xFFF6F7F2, surface: 0xFFEBEEE5, surfaceHigh: 0xFFDFE4D7, text: 0xFF142019, textDim: 0xFF56645A, accent: 0xFF13805A, outline: 0xFFD3D9CB)),
+        MCTheme(id: "vacuum", name: "Vacuum", tagline: "True black, nothing but signal / Tranquility grey",
+                dark: .init(background: 0xFF000000, surface: 0xFF0B0B0B, surfaceHigh: 0xFF161616, text: 0xFFF0F0F0, textDim: 0xFF8C8C8C, accent: 0xFFE8E8E8, outline: 0xFF202020),
+                light: .init(background: 0xFFEDEDEB, surface: 0xFFE2E2DF, surfaceHigh: 0xFFD5D5D1, text: 0xFF1A1A1A, textDim: 0xFF5E5E5A, accent: 0xFF3A5F96, outline: 0xFFCACAC6))
+    ]
+
+    static func with(id: String?) -> MCTheme {
+        all.first { $0.id == id } ?? missionControl
+    }
+}
+
+/// The token map: every Compound token a theme drives. Kept as data so the unit test can check that every theme
+/// resolves every entry in both styles.
+enum MCThemeTokens {
+    typealias Pair = (KeyPath<CompoundColorTokens, Color>, KeyPath<CompoundUIColorTokens, UIColor> & Sendable)
+
+    static var accent: [Pair] { [
+        (\.textActionAccent, \.textActionAccent), (\.iconAccentPrimary, \.iconAccentPrimary),
+        (\.iconAccentTertiary, \.iconAccentTertiary), (\.borderAccentPrimary, \.borderAccentPrimary),
+        (\.bgAccentRest, \.bgAccentRest), (\.textBadgeAccent, \.textBadgeAccent),
+        (\.borderAccentSubtle, \.borderAccentSubtle)
+    ] }
+    static var accentDeep: [Pair] { [(\.bgAccentHovered, \.bgAccentHovered), (\.bgAccentPressed, \.bgAccentPressed)] }
+    static var accentSubtle: [Pair] { [(\.bgAccentSelected, \.bgAccentSelected), (\.bgAccentSubtle, \.bgAccentSubtle),
+                                       (\.bgBadgeAccent, \.bgBadgeAccent)] }
+    /// Surface/text tokens, only overridden by themes that carry palettes.
+    static var surfaces: [(Pair, KeyPath<MCPalette, UInt32> & Sendable)] { [
+        ((\.bgCanvasDefault, \.bgCanvasDefault), \.background),
+        ((\.bgCanvasDefaultLevel1, \.bgCanvasDefaultLevel1), \.surface),
+        ((\.bgSubtleSecondary, \.bgSubtleSecondary), \.surface),
+        ((\.bgSubtleSecondaryLevel0, \.bgSubtleSecondaryLevel0), \.surface),
+        ((\.bgSubtlePrimary, \.bgSubtlePrimary), \.surfaceHigh),
+        ((\.textPrimary, \.textPrimary), \.text),
+        ((\.textSecondary, \.textSecondary), \.textDim),
+        ((\.iconPrimary, \.iconPrimary), \.text),
+        ((\.iconSecondary, \.iconSecondary), \.textDim),
+        ((\.iconTertiary, \.iconTertiary), \.textDim),
+        ((\.borderInteractiveSecondary, \.borderInteractiveSecondary), \.outline),
+        ((\.borderDisabled, \.borderDisabled), \.outline)
+    ] }
+}
+
+nonisolated extension UIColor {
+    convenience init(mcARGB v: UInt32) {
+        self.init(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
+                  blue: CGFloat(v & 0xFF) / 255, alpha: CGFloat((v >> 24) & 0xFF) / 255)
+    }
+
+    /// `self` laid over `base` at `amount` (0...1), opaque.
+    func mcMixed(over base: UIColor, _ amount: CGFloat) -> UIColor {
+        var (r1, g1, b1, a1, r2, g2, b2, a2): (CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0, 0, 0, 0, 0)
+        getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        base.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(red: r2 + (r1 - r2) * amount, green: g2 + (g1 - g2) * amount, blue: b2 + (b1 - b2) * amount, alpha: 1)
+    }
+}
+
+extension MCTheme {
+    /// A colour that follows light/dark: `pick` reads the palette for the current style.
+    func dynamic(_ pick: @escaping @Sendable (MCPalette, Bool) -> UIColor) -> UIColor? {
+        guard let dark, let light else { return nil }
+        return UIColor { $0.userInterfaceStyle == .dark ? pick(dark, true) : pick(light, false) }
+    }
+
+    var accentColor: UIColor { dynamic { p, _ in UIColor(mcARGB: p.accent) } ?? MissionControl.orange }
+    var accentDeepColor: UIColor { dynamic { p, _ in UIColor(mcARGB: p.accent).mcMixed(over: .black, 0.85) } ?? MissionControl.orangeDeep }
+    var accentSubtleColor: UIColor {
+        dynamic { p, _ in UIColor(mcARGB: p.accent).mcMixed(over: UIColor(mcARGB: p.background), 0.18) } ?? MissionControl.orangeSubtle
+    }
+    var bubbleOutgoing: UIColor? { dynamic { p, dark in UIColor(mcARGB: p.accent).mcMixed(over: UIColor(mcARGB: p.background), dark ? 0.26 : 0.16) } }
+    var bubbleIncoming: UIColor? { dynamic { p, _ in UIColor(mcARGB: p.surfaceHigh) } }
+
+    /// Writes the theme into Compound's runtime overrides (both the SwiftUI and UIKit sets). Palette-less themes
+    /// clear the surface overrides, so switching back to Mission Control restores Element's neutrals exactly.
+    func apply(colors: CompoundColors, uiColors: CompoundUIColors) {
+        func set(_ pairs: [MCThemeTokens.Pair], _ color: UIColor?) {
+            for (swiftUI, uiKit) in pairs {
+                colors.override(swiftUI, with: color.map { Color(uiColor: $0) })
+                uiColors.override(uiKit, with: color)
+            }
+        }
+        set(MCThemeTokens.accent, accentColor)
+        set(MCThemeTokens.accentDeep, accentDeepColor)
+        set(MCThemeTokens.accentSubtle, accentSubtleColor)
+        for (pair, slot) in MCThemeTokens.surfaces {
+            set([pair], dynamic { p, _ in UIColor(mcARGB: p[keyPath: slot]) })
+        }
+        colors.bubbleIncomingOverride = bubbleIncoming.map { Color(uiColor: $0) }
+        colors.bubbleOutgoingOverride = bubbleOutgoing.map { Color(uiColor: $0) }
+    }
+}
+
+/// The selected theme and app icon (main actor; the launch path goes through MissionControlCompoundHook).
+@MainActor @Observable
+final class MCAppearance {
+    static let shared = MCAppearance()
+
+    private(set) var theme: MCTheme = .with(id: UserDefaults.standard.string(forKey: MCTheme.defaultsKey))
+    private(set) var iconID: String = UIApplication.shared.alternateIconName.flatMap { MCAppIcon.id(forAlternateName: $0) } ?? MCAppIcon.primary.id
+
+    func select(_ theme: MCTheme) {
+        UserDefaults.standard.set(theme.id, forKey: MCTheme.defaultsKey)
+        self.theme = theme
+        theme.apply(colors: Color.compound, uiColors: UIColor.compound)
+        // UIKit chrome reads colours when it draws; nudge every window to redraw now.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows {
+                window.subviews.forEach { $0.setNeedsDisplay() }
+                let style = window.overrideUserInterfaceStyle
+                window.overrideUserInterfaceStyle = style == .dark ? .light : .dark
+                window.overrideUserInterfaceStyle = style
+            }
+        }
+    }
+
+    func select(_ icon: MCAppIcon) {
+        guard UIApplication.shared.supportsAlternateIcons else { return }
+        Task {
+            do {
+                try await UIApplication.shared.setAlternateIconName(icon.alternateName)
+                iconID = icon.id
+            } catch {
+                MXLog.error("MC app icon \(icon.id): \(error)")
+            }
+        }
+    }
+}
+
+// MARK: - App icons
+
+struct MCAppIcon: Identifiable, Hashable {
+    let id: String
+    let name: String
+    /// nil = the primary icon.
+    let alternateName: String?
+    var previewName: String { "MCIconPreview-" + id.prefix(1).uppercased() + id.dropFirst() }
+
+    private static func alt(_ id: String, _ name: String) -> MCAppIcon {
+        MCAppIcon(id: id, name: name, alternateName: "AppIcon-" + id.prefix(1).uppercased() + id.dropFirst())
+    }
+
+    static let primary = MCAppIcon(id: "ink", name: "Ink", alternateName: nil)
+    /// Each alternate must also be in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES (ElementX/SupportingFiles/target.yml).
+    static let all: [MCAppIcon] = [primary, alt("orange", "Orange"), alt("paper", "Paper"), alt("mono", "Mono"),
+                                   alt("amber", "Amber"), alt("green", "Green"), alt("ice", "Ice")]
+
+    static func id(forAlternateName name: String) -> String? {
+        all.first { $0.alternateName == name }?.id
+    }
+}
+
+// MARK: - Pickers (Settings > Theme, Settings > App icon)
+
+struct MCThemePickerView: View {
+    @Environment(\.dismiss) private var dismiss
+    let appearance = MCAppearance.shared
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(MCTheme.all) { theme in
+                        Button { appearance.select(theme) } label: { row(theme) }
+                            .accessibilityIdentifier("mc-theme-\(theme.id)")
+                    }
+                } footer: {
+                    Text("Each theme has a light and a dark side; Appearance chooses which.")
+                }
+            }
+            .compoundList()
+            .navigationTitle("Theme")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private func row(_ theme: MCTheme) -> some View {
+        HStack(spacing: 12) {
+            swatch(theme)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(theme.name).font(.compound.bodyLGSemibold).foregroundStyle(.compound.textPrimary)
+                Text(theme.tagline).font(.compound.bodySM).foregroundStyle(.compound.textSecondary)
+            }
+            Spacer()
+            if appearance.theme == theme {
+                Image(systemName: "checkmark").foregroundStyle(.compound.iconAccentPrimary)
+            }
+        }
+    }
+
+    private func swatch(_ theme: MCTheme) -> some View {
+        let dark = theme.dark.map { UIColor(mcARGB: $0.background) } ?? UIColor(red: 0x16 / 255, green: 0x13 / 255, blue: 0x0E / 255, alpha: 1)
+        let light = theme.light.map { UIColor(mcARGB: $0.background) } ?? UIColor(red: 0xF2 / 255, green: 0xEF / 255, blue: 0xE7 / 255, alpha: 1)
+        let darkAccent = theme.dark.map { UIColor(mcARGB: $0.accent) } ?? MissionControl.orange
+        let lightAccent = theme.light.map { UIColor(mcARGB: $0.accent) } ?? MissionControl.orange
+        return HStack(spacing: 0) {
+            Color(uiColor: dark).overlay(Circle().fill(Color(uiColor: darkAccent)).padding(9))
+            Color(uiColor: light).overlay(Circle().fill(Color(uiColor: lightAccent)).padding(9))
+        }
+        .frame(width: 56, height: 32)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.compound.borderInteractiveSecondary, lineWidth: 1))
+    }
+}
+
+struct MCAppIconPickerView: View {
+    @Environment(\.dismiss) private var dismiss
+    let appearance = MCAppearance.shared
+    private let columns = [GridItem(.adaptive(minimum: 84), spacing: 16)]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 20) {
+                    ForEach(MCAppIcon.all) { icon in
+                        Button { appearance.select(icon) } label: { tile(icon) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("mc-icon-\(icon.id)")
+                    }
+                }
+                .padding(20)
+            }
+            .background(Color.compound.bgCanvasDefault.ignoresSafeArea())
+            .navigationTitle("App icon")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private func tile(_ icon: MCAppIcon) -> some View {
+        let selected = appearance.iconID == icon.id
+        return VStack(spacing: 8) {
+            Image(icon.previewName)
+                .resizable()
+                .frame(width: 72, height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    .stroke(selected ? Color.compound.iconAccentPrimary : .clear, lineWidth: 3)
+                    .padding(-3))
+            Text(icon.name).font(.compound.bodySM).foregroundStyle(selected ? .compound.textPrimary : .compound.textSecondary)
+        }
+    }
+}
