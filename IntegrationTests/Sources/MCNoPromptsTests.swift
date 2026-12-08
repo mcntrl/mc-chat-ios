@@ -144,8 +144,12 @@ class MCNoPromptsTests: XCTestCase {
         for pass in 1...3 {
             for _ in 0..<6 where !qaRoom.isHittable { app.swipeDown() }
             qaRoom.tap()
-            let composer = app.textViews[A11yIdentifiers.roomScreen.messageComposer].firstMatch
-            XCTAssertTrue(composer.waitForExistence(timeout: 30), "Room did not open (\(theme), pass \(pass))")
+            // The room header is there whatever the composer mode (plain or rich text) or permissions.
+            let header = app.descendants(matching: .any)[A11yIdentifiers.roomScreen.name].firstMatch
+            let composer = app.descendants(matching: .any)[A11yIdentifiers.roomScreen.messageComposer].firstMatch
+            let opened = header.waitForExistence(timeout: 30) || composer.exists
+            XCTAssertTrue(opened, "Room did not open (\(theme), pass \(pass)); \(screenFacts())")
+            if pass == 1 { print("MIS-293 room open: \(screenFacts())") }
             sleep(2) // let the timeline load, as a person would
             let viaButton = pass != 2
             if viaButton {
@@ -168,4 +172,12 @@ class MCNoPromptsTests: XCTestCase {
         }
     }
 
+    /// Layout facts for failure messages, never content: window size and the fixed (name-free) room-screen
+    /// identifiers on screen. Room-list identifiers carry room names, so they are excluded.
+    private func screenFacts() -> String {
+        let frame = app.windows.firstMatch.frame
+        let ids = app.descendants(matching: .any).allElementsBoundByIndex.prefix(400).map(\.identifier)
+            .filter { ($0.hasPrefix("room-") || $0 == "BackButton" || $0.hasPrefix("home_screen-") && !$0.contains(":")) }
+        return "window \(Int(frame.width))x\(Int(frame.height)), ids \(Array(Set(ids)).sorted())"
+    }
 }
