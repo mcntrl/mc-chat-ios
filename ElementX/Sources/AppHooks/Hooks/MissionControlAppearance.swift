@@ -211,7 +211,8 @@ struct MCAppIcon: Identifiable, Hashable {
     static let primary = MCAppIcon(id: "ink", name: "Ink", alternateName: nil)
     /// Each alternate must also be in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES (ElementX/SupportingFiles/target.yml).
     /// MIS-294: Kraft's skeuomorphic icons (tools/mc/gen_alt_icons.py --skeuo), first in the picker under 'Realistic'.
-    static let realistic: [MCAppIcon] = []
+    static let realistic: [MCAppIcon] = [alt("headset", "Headset"), alt("hotline", "Hotline"), alt("squawkbox", "Squawk Box"),
+                                         alt("commkeys", "Comm Keys"), alt("ptube", "Tube Mail"), alt("crt", "CRT"), alt("patch", "Mission Patch")]
     /// MIS-291: colourways of the MC mark; the primary (Ink) leads this group.
     static let markColourways: [MCAppIcon] = [primary, alt("orange", "Orange"), alt("paper", "Paper"), alt("mono", "Mono"),
                                               alt("amber", "Amber"), alt("green", "Green"), alt("ice", "Ice")]

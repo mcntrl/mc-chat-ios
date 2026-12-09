@@ -51,7 +51,15 @@ SKEUO_DIR = os.path.join(ROOT, "docs/icon-concepts/skeuo")
 # MIS-294: Kraft's skeuomorphic icons, id -> picker label, in picker order. Source: docs/icon-concepts/skeuo/<id>.png
 # (1024 px, full bleed, no text; do not redraw). Each id also needs a line in MCAppIcon.realistic and its
 # AppIcon-<Id> name in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES (ElementX/SupportingFiles/target.yml).
-SKEUO = {}
+SKEUO = {
+    "headset": "Headset",
+    "hotline": "Hotline",
+    "squawkbox": "Squawk Box",
+    "commkeys": "Comm Keys",
+    "ptube": "Tube Mail",
+    "crt": "CRT",
+    "patch": "Mission Patch",
+}
 
 
 def appiconset(name, light, tinted):
