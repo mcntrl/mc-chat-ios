@@ -188,7 +188,7 @@ jobs:
           APP=$(ls -d "$W"/Payload/*.app)
           for p in "$APP" "$APP"/PlugIns/*.appex; do
             security cms -D -i "$p/embedded.mobileprovision" > "$W/prof.plist"
-            n=$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$W/prof.plist" | grep -c -- '-')
+            n=$(plutil -extract ProvisionedDevices raw -o - "$W/prof.plist")
             aps=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' "$W/prof.plist" 2>/dev/null || echo none)
             echo "$(basename "$p"): profile '$(/usr/libexec/PlistBuddy -c 'Print :Name' "$W/prof.plist")', devices $n, aps $aps"
             for u in $(grep -o "^[0-9A-Fa-f-]\{25,40\}" tools/ci/required-udids.txt); do
