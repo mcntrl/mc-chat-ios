@@ -1,0 +1,12 @@
+[Unit]
+Description=Mission Control Chat iOS OTA server (MIS-294), tailnet-only via tailscale serve /mc-chat-ios
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /home/eddie/.local/share/mc-chat-ios/mc_chat_ota.py
+# installed copy of tools/ota/mc_chat_ota.py (survives branch switches in the checkout)
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
