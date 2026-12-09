@@ -165,9 +165,15 @@ class MCNoPromptsTests: XCTestCase {
         let iconRow = app.buttons["mc-settings-app-icon"].firstMatch
         XCTAssertTrue(iconRow.waitForExistence(timeout: 10), "Settings has no App icon row")
         iconRow.tap()
-        XCTAssertTrue(app.buttons["mc-icon-ice"].waitForExistence(timeout: 10), "App icon picker incomplete")
+        // MIS-294: the Realistic group (when present) leads the picker; shoot it, then scroll to the mark colourways.
+        let firstIcon = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "mc-icon-")).firstMatch
+        XCTAssertTrue(firstIcon.waitForExistence(timeout: 10), "App icon picker is empty")
         sleep(1)
         shot("app-icons")
+        let ice = app.buttons["mc-icon-ice"].firstMatch
+        for _ in 0..<4 where !ice.exists || !ice.isHittable { app.swipeUp() }
+        XCTAssertTrue(ice.waitForExistence(timeout: 10), "App icon picker incomplete")
+        shot("app-icons-colourways")
         app.buttons["Done"].firstMatch.tap()
     }
 

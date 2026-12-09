@@ -210,12 +210,26 @@ struct MCAppIcon: Identifiable, Hashable {
 
     static let primary = MCAppIcon(id: "ink", name: "Ink", alternateName: nil)
     /// Each alternate must also be in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES (ElementX/SupportingFiles/target.yml).
-    static let all: [MCAppIcon] = [primary, alt("orange", "Orange"), alt("paper", "Paper"), alt("mono", "Mono"),
-                                   alt("amber", "Amber"), alt("green", "Green"), alt("ice", "Ice")]
+    /// MIS-294: Kraft's skeuomorphic icons (tools/mc/gen_alt_icons.py --skeuo), first in the picker under 'Realistic'.
+    static let realistic: [MCAppIcon] = []
+    /// MIS-291: colourways of the MC mark; the primary (Ink) leads this group.
+    static let markColourways: [MCAppIcon] = [primary, alt("orange", "Orange"), alt("paper", "Paper"), alt("mono", "Mono"),
+                                              alt("amber", "Amber"), alt("green", "Green"), alt("ice", "Ice")]
+    /// Picker order: Realistic first, then the mark colourways.
+    static let groups: [MCAppIconGroup] = [MCAppIconGroup(title: "Realistic", icons: realistic),
+                                           MCAppIconGroup(title: "Mission Control", icons: markColourways)]
+        .filter { !$0.icons.isEmpty }
+    static let all: [MCAppIcon] = realistic + markColourways
 
     static func id(forAlternateName name: String) -> String? {
         all.first { $0.alternateName == name }?.id
     }
+}
+
+struct MCAppIconGroup: Identifiable {
+    let title: String
+    let icons: [MCAppIcon]
+    var id: String { title }
 }
 
 // MARK: - Pickers (Settings > Theme, Settings > App icon)
@@ -280,14 +294,29 @@ struct MCAppIconPickerView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 20) {
-                    ForEach(MCAppIcon.all) { icon in
-                        Button { appearance.select(icon) } label: { tile(icon) }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("mc-icon-\(icon.id)")
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(MCAppIcon.groups) { group in
+                        if MCAppIcon.groups.count > 1 {
+                            Text(group.title.uppercased())
+                                .font(.compound.bodySMSemibold)
+                                .foregroundStyle(.compound.textSecondary)
+                                .padding(.horizontal, 20)
+                                .padding(.top, 12)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("mc-icon-group-\(group.title.lowercased())")
+                        }
+                        LazyVGrid(columns: columns, spacing: 20) {
+                            ForEach(group.icons) { icon in
+                                Button { appearance.select(icon) } label: { tile(icon) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("mc-icon-\(icon.id)")
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
                     }
                 }
-                .padding(20)
+                .padding(.vertical, 12)
             }
             .background(Color.compound.bgCanvasDefault.ignoresSafeArea())
             .navigationTitle("App icon")

@@ -207,7 +207,7 @@ jobs:
         with:
           name: mc-chat-ipa
           path: build/adhoc-out/MCChat.ipa
-          retention-days: 14
+          retention-days: 5
 
       - name: Revoke temporary certificate
         if: ${{ always() && !inputs.unsigned }}

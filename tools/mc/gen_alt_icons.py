@@ -7,13 +7,16 @@ colourway is that mask composited fg-over-bg. Adding an icon = one line in COLOU
 MissionControlAppIcons.all (ElementX/Sources/AppHooks/Hooks/MissionControlAppearance.swift), then re-run:
 
     python3 tools/mc/gen_alt_icons.py
+    python3 tools/mc/gen_alt_icons.py --skeuo   # MIS-294: Kraft's skeuomorphic set only (see SKEUO)
 
 Writes ElementX/Resources/Assets.xcassets/MCAppIcons/AppIcon-<Id>.appiconset (1024 universal, alternate icon) and
 MCIconPreview-<Id>.imageset (180 px, for the picker; alternate icons can't be loaded as images at runtime).
 """
 import json
 import os
+import subprocess
 import sys
+import tempfile
 
 from PIL import Image
 
@@ -44,7 +47,59 @@ def write_json(path, obj):
         f.write("\n")
 
 
+SKEUO_DIR = os.path.join(ROOT, "docs/icon-concepts/skeuo")
+# MIS-294: Kraft's skeuomorphic icons, id -> picker label, in picker order. Source: docs/icon-concepts/skeuo/<id>.png
+# (1024 px, full bleed, no text; do not redraw). Each id also needs a line in MCAppIcon.realistic and its
+# AppIcon-<Id> name in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES (ElementX/SupportingFiles/target.yml).
+SKEUO = {}
+
+
+def appiconset(name, light, tinted):
+    d = os.path.join(OUT, f"AppIcon-{name}.appiconset")
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d):
+        os.remove(os.path.join(d, f))
+    Image.open(light).save(os.path.join(d, "light.png"), optimize=True)
+    Image.open(light).save(os.path.join(d, "dark.png"), optimize=True)
+    Image.open(tinted).save(os.path.join(d, "tinted.png"), optimize=True)
+    img = {"idiom": "universal", "platform": "ios", "size": "1024x1024"}
+    write_json(os.path.join(d, "Contents.json"), {"images": [
+        dict(img, filename="light.png"),
+        dict(img, filename="dark.png", appearances=[{"appearance": "luminosity", "value": "dark"}]),
+        dict(img, filename="tinted.png", appearances=[{"appearance": "luminosity", "value": "tinted"}]),
+    ], "info": {"author": "tools/mc/gen_alt_icons.py", "version": 1}})
+
+
+def skeuo():
+    """One flat rendering per icon for light and dark; tinted is greyscale luminance (same recipe as Astrocast MIS-284)."""
+    if not SKEUO:
+        sys.exit("SKEUO is empty: add Kraft's ids and labels first")
+    work = tempfile.mkdtemp(prefix="mc-skeuo-")
+    for icon_id in SKEUO:
+        src = os.path.join(SKEUO_DIR, f"{icon_id}.png")
+        if not os.path.exists(src):
+            sys.exit(f"missing source art {src}")
+        name = icon_id[0].upper() + icon_id[1:]
+        light, tinted = (os.path.join(work, f"{icon_id}-{v}.png") for v in ("light", "tinted"))
+        subprocess.run(["magick", src, "-resize", "1024x1024!", "-background", "black", "-alpha", "remove",
+                        "-alpha", "off", "-strip", "-define", "png:color-type=2", light], check=True)
+        subprocess.run(["magick", light, "-colorspace", "Gray", "-auto-level", "-define", "png:color-type=2", tinted],
+                       check=True)
+        appiconset(name, light, tinted)
+        d = os.path.join(OUT, f"MCIconPreview-{name}.imageset")
+        os.makedirs(d, exist_ok=True)
+        Image.open(light).resize((180, 180), Image.LANCZOS).save(os.path.join(d, "preview.png"), optimize=True)
+        write_json(os.path.join(d, "Contents.json"), {
+            "images": [{"filename": "preview.png", "idiom": "universal"}],
+            "info": {"author": "tools/mc/gen_alt_icons.py", "version": 1}})
+        print("skeuo", icon_id, SKEUO[icon_id])
+    print("alternate names:", " ".join("AppIcon-" + i[0].upper() + i[1:] for i in SKEUO))
+
+
 def main():
+    if "--skeuo" in sys.argv:
+        skeuo()
+        return
     src = Image.open(SRC).convert("RGB")
     if src.size != (1024, 1024):
         sys.exit(f"expected a 1024 px primary icon, got {src.size}")
