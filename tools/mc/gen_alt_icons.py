@@ -21,11 +21,13 @@ import tempfile
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SRC = os.path.join(ROOT, "ElementX/Resources/AppIcon.icon/Assets/AppIcon.png")
+# MIS-302: the primary icon is now Kraft's Astronaut, so the MC mark master moved here (byte-identical to the old primary).
+SRC = os.path.join(ROOT, "tools/mc/mark-ink-1024.png")
+PRIMARY_ICON = os.path.join(ROOT, "ElementX/Resources/AppIcon.icon/Assets/AppIcon.png")
 OUT = os.path.join(ROOT, "ElementX/Resources/Assets.xcassets/MCAppIcons")
 
 INK, ORANGE, PAPER = "#16130E", "#FF4A1C", "#F2EFE7"
-# id: (mark, background). "ink" is the primary icon; it gets a preview only.
+# id: (mark, background). Since MIS-302 every colourway, Ink included, is an alternate icon.
 COLOURWAYS = {
     "ink": (ORANGE, INK),
     "orange": (INK, ORANGE),
@@ -51,6 +53,9 @@ SKEUO_DIR = os.path.join(ROOT, "docs/icon-concepts/skeuo")
 # MIS-294: Kraft's skeuomorphic icons, id -> picker label, in picker order. Source: docs/icon-concepts/skeuo/<id>.png
 # (1024 px, full bleed, no text; do not redraw). Each id also needs a line in MCAppIcon.realistic and its
 # AppIcon-<Id> name in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES (ElementX/SupportingFiles/target.yml).
+# MIS-302: the primary icon (Astronaut). --skeuo writes it into AppIcon.icon (flat, opaque, full bleed; the system
+# derives tinted from the single layer) and makes its picker preview. It is not an alternate.
+PRIMARY = ("astronaut", "Astronaut")
 SKEUO = {
     "headset": "Headset",
     "hotline": "Hotline",
@@ -101,6 +106,18 @@ def skeuo():
             "images": [{"filename": "preview.png", "idiom": "universal"}],
             "info": {"author": "tools/mc/gen_alt_icons.py", "version": 1}})
         print("skeuo", icon_id, SKEUO[icon_id])
+    pid, plabel = PRIMARY
+    src = os.path.join(SKEUO_DIR, f"{pid}.png")
+    subprocess.run(["magick", src, "-resize", "1024x1024!", "-background", "black", "-alpha", "remove",
+                    "-alpha", "off", "-strip", "-define", "png:color-type=2", PRIMARY_ICON], check=True)
+    name = pid[0].upper() + pid[1:]
+    d = os.path.join(OUT, f"MCIconPreview-{name}.imageset")
+    os.makedirs(d, exist_ok=True)
+    Image.open(PRIMARY_ICON).resize((180, 180), Image.LANCZOS).save(os.path.join(d, "preview.png"), optimize=True)
+    write_json(os.path.join(d, "Contents.json"), {
+        "images": [{"filename": "preview.png", "idiom": "universal"}],
+        "info": {"author": "tools/mc/gen_alt_icons.py", "version": 1}})
+    print("primary", pid, plabel)
     print("alternate names:", " ".join("AppIcon-" + i[0].upper() + i[1:] for i in SKEUO))
 
 
@@ -120,13 +137,12 @@ def main():
     for icon_id, (fg, bg) in COLOURWAYS.items():
         art = Image.composite(Image.new("RGB", src.size, rgb(fg)), Image.new("RGB", src.size, rgb(bg)), mask)
         name = icon_id[0].upper() + icon_id[1:]
-        if icon_id != "ink":
-            d = os.path.join(OUT, f"AppIcon-{name}.appiconset")
-            os.makedirs(d, exist_ok=True)
-            art.save(os.path.join(d, "icon.png"), optimize=True)
-            write_json(os.path.join(d, "Contents.json"), {
-                "images": [{"filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}],
-                "info": {"author": "tools/mc/gen_alt_icons.py", "version": 1}})
+        d = os.path.join(OUT, f"AppIcon-{name}.appiconset")
+        os.makedirs(d, exist_ok=True)
+        art.save(os.path.join(d, "icon.png"), optimize=True)
+        write_json(os.path.join(d, "Contents.json"), {
+            "images": [{"filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}],
+            "info": {"author": "tools/mc/gen_alt_icons.py", "version": 1}})
         d = os.path.join(OUT, f"MCIconPreview-{name}.imageset")
         os.makedirs(d, exist_ok=True)
         art.resize((180, 180), Image.LANCZOS).save(os.path.join(d, "preview.png"), optimize=True)

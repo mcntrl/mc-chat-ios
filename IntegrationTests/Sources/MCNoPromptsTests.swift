@@ -141,6 +141,21 @@ class MCNoPromptsTests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(signIn.waitForExistence(timeout: 30))
         shot("signed-out")
+        homeScreenShot()
+    }
+
+    /// MIS-302: the Home Screen showing the primary app icon (Astronaut). Springboard only, signed out: no app content.
+    private func homeScreenShot() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCUIDevice.shared.press(.home)
+        let icon = springboard.icons["Chat"].firstMatch
+        _ = icon.waitForExistence(timeout: 10)
+        for _ in 0..<5 where !icon.isHittable {
+            springboard.swipeLeft()
+            sleep(1)
+        }
+        sleep(1)
+        shot("home-screen")
     }
 
     /// MIS-291: pick every theme (screenshot of the picker in each, light and dark sides via the swatch), then show the

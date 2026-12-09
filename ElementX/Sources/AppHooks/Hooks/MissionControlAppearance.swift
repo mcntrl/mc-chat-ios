@@ -208,13 +208,14 @@ struct MCAppIcon: Identifiable, Hashable {
         MCAppIcon(id: id, name: name, alternateName: "AppIcon-" + id.prefix(1).uppercased() + id.dropFirst())
     }
 
-    static let primary = MCAppIcon(id: "ink", name: "Ink", alternateName: nil)
+    /// MIS-302: Kraft's Astronaut is the primary icon (was Ink, which is now an alternate leading the colourways).
+    static let primary = MCAppIcon(id: "astronaut", name: "Astronaut", alternateName: nil)
     /// Each alternate must also be in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES (ElementX/SupportingFiles/target.yml).
     /// MIS-294: Kraft's skeuomorphic icons (tools/mc/gen_alt_icons.py --skeuo), first in the picker under 'Realistic'.
-    static let realistic: [MCAppIcon] = [alt("headset", "Headset"), alt("hotline", "Hotline"), alt("squawkbox", "Squawk Box"),
+    static let realistic: [MCAppIcon] = [primary, alt("headset", "Headset"), alt("hotline", "Hotline"), alt("squawkbox", "Squawk Box"),
                                          alt("commkeys", "Comm Keys"), alt("ptube", "Tube Mail"), alt("crt", "CRT"), alt("patch", "Mission Patch")]
-    /// MIS-291: colourways of the MC mark; the primary (Ink) leads this group.
-    static let markColourways: [MCAppIcon] = [primary, alt("orange", "Orange"), alt("paper", "Paper"), alt("mono", "Mono"),
+    /// MIS-291: colourways of the MC mark; Ink (the default until MIS-302) leads this group.
+    static let markColourways: [MCAppIcon] = [alt("ink", "Ink"), alt("orange", "Orange"), alt("paper", "Paper"), alt("mono", "Mono"),
                                               alt("amber", "Amber"), alt("green", "Green"), alt("ice", "Ice")]
     /// Picker order: Realistic first, then the mark colourways.
     static let groups: [MCAppIconGroup] = [MCAppIconGroup(title: "Realistic", icons: realistic),

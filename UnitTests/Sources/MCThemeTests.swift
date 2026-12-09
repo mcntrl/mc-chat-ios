@@ -105,6 +105,10 @@ final class MCThemeTests {
     func testEveryAppIconIsBuiltIn() {
         defer { restore() }
         #expect(Set(MCAppIcon.all.map(\.id)).count == MCAppIcon.all.count)
+        // MIS-302: Astronaut is the primary icon and leads the picker; Ink stays available as an alternate.
+        #expect(MCAppIcon.primary.id == "astronaut" && MCAppIcon.primary.alternateName == nil)
+        #expect(MCAppIcon.all.first == MCAppIcon.primary)
+        #expect(MCAppIcon.all.first { $0.id == "ink" }?.alternateName == "AppIcon-Ink")
         let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
         let alternates = (icons?["CFBundleAlternateIcons"] as? [String: Any]) ?? [:]
         for icon in MCAppIcon.all {
