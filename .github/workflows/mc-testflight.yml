@@ -16,6 +16,14 @@ on:
         description: Compile check only, no signing (works without the ASC secrets)
         type: boolean
         default: false
+      adhoc:
+        description: Also export an ad hoc IPA for the iPhone install page (artifact mc-chat-ipa, MIS-294)
+        type: boolean
+        default: false
+      build_number:
+        description: CFBundleVersion (empty = the run number)
+        type: string
+        default: ''
       xcode:
         description: Xcode path on the Studio (e.g. /Applications/Xcode-27.3.app); empty = the selected one
         type: string
@@ -97,6 +105,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           TEAM_ID: ${{ vars.APPLE_TEAM_ID || 'PQ873CNW8A' }}
+          ADHOC: ${{ inputs.adhoc }}
         run: |
           # A venv kept on the Studio between runs; the system Python is left alone.
           V="$HOME/.ci-venv"; [ -x "$V/bin/python" ] || python3 -m venv "$V"
@@ -122,15 +131,31 @@ jobs:
         if: ${{ !inputs.unsigned }}
         env:
           TEAM_ID: ${{ vars.APPLE_TEAM_ID || 'PQ873CNW8A' }}
+          BUILD: ${{ inputs.build_number || github.run_number }}
         run: |
           xcodebuild archive -project ElementX.xcodeproj -scheme ElementX -configuration Release \
             -destination generic/platform=iOS -archivePath build/MCChat.xcarchive \
             -derivedDataPath build/dd -clonedSourcePackagesDirPath "$SPM_DIR" \
-            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" > archive.log 2>&1 \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD" > archive.log 2>&1 \
             || { grep -E "error:|warning: .*(sign|profile|certificate|entitlement)" archive.log | sort -u | head -80; tail -40 archive.log; exit 1; }
           tail -3 archive.log
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleDisplayName' -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' \
             "build/MCChat.xcarchive/Products/Applications/$(ls build/MCChat.xcarchive/Products/Applications)/Info.plist"
+
+      # MIS-294 (Eddie, 9 Dec): the name under the icon is 'Chat'; the app's own wording stays 'Mission Control Chat'.
+      - name: Check the home-screen name
+        if: ${{ !inputs.unsigned }}
+        run: |
+          APP="build/MCChat.xcarchive/Products/Applications/$(ls build/MCChat.xcarchive/Products/Applications)"
+          PB=/usr/libexec/PlistBuddy
+          NAME=$($PB -c 'Print :CFBundleDisplayName' "$APP/Info.plist")
+          [ "$NAME" = "Chat" ] || { echo "::error::CFBundleDisplayName is '$NAME', expected 'Chat'"; exit 1; }
+          INAPP=$($PB -c 'Print :mcAppName' "$APP/Info.plist")
+          [ "$INAPP" = "Mission Control Chat" ] || { echo "::error::mcAppName is '$INAPP', expected 'Mission Control Chat'"; exit 1; }
+          for x in "$APP"/PlugIns/*.appex; do
+            echo "$(basename "$x"): CFBundleDisplayName '$($PB -c 'Print :CFBundleDisplayName' "$x/Info.plist")', mcAppName '$($PB -c 'Print :mcAppName' "$x/Info.plist")'"
+          done
+          echo "home-screen name: $NAME; in-app name: $INAPP"
 
       - name: Export and upload to TestFlight
         if: ${{ !inputs.unsigned }}
@@ -152,6 +177,38 @@ jobs:
           xcrun altool --upload-app -f build/export/*.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee upload.log
           grep -qiE "No errors uploading|UPLOAD SUCCEEDED" upload.log || { echo "::error::upload did not confirm"; exit 1; }
 
+      - name: Ad hoc export (install page)
+        if: ${{ !inputs.unsigned && inputs.adhoc }}
+        run: |
+          xcodebuild -exportArchive -archivePath build/MCChat.xcarchive -exportPath build/export-adhoc \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-adhoc.plist" > export-adhoc.log 2>&1 \
+            || { grep -iE "error|failed" export-adhoc.log | sort -u | head -40; tail -30 export-adhoc.log; exit 1; }
+          mkdir -p build/adhoc-out && cp build/export-adhoc/*.ipa build/adhoc-out/MCChat.ipa
+          W=$(mktemp -d); unzip -q build/adhoc-out/MCChat.ipa -d "$W"
+          APP=$(ls -d "$W"/Payload/*.app)
+          for p in "$APP" "$APP"/PlugIns/*.appex; do
+            security cms -D -i "$p/embedded.mobileprovision" > "$W/prof.plist"
+            n=$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$W/prof.plist" | grep -c -- '-')
+            aps=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' "$W/prof.plist" 2>/dev/null || echo none)
+            echo "$(basename "$p"): profile '$(/usr/libexec/PlistBuddy -c 'Print :Name' "$W/prof.plist")', devices $n, aps $aps"
+            for u in $(grep -o "^[0-9A-Fa-f-]\{25,40\}" tools/ci/required-udids.txt); do
+              grep -q "$u" "$W/prof.plist" || { echo "::error::$u is NOT in the ad hoc profile of $(basename "$p")"; exit 1; }
+            done
+            codesign -d --entitlements :- "$p" 2>/dev/null | grep -q "application-groups" \
+              || { echo "::error::$(basename "$p") lost its app group when re-signed"; exit 1; }
+          done
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -A1 aps-environment | grep -q production \
+            || { echo "::error::app is not signed with production push"; exit 1; }
+          echo "required devices present in every profile; push entitlement production"
+
+      - name: Ad hoc IPA artifact
+        if: ${{ !inputs.unsigned && inputs.adhoc }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mc-chat-ipa
+          path: build/adhoc-out/MCChat.ipa
+          retention-days: 14
+
       - name: Revoke temporary certificate
         if: ${{ always() && !inputs.unsigned }}
         env:
@@ -170,6 +227,7 @@ jobs:
           path: |
             archive.log
             export.log
+            export-adhoc.log
             upload.log
           if-no-files-found: ignore
           retention-days: 14

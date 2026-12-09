@@ -1,5 +1,6 @@
 settings:
-  APP_DISPLAY_NAME: Mission Control Chat
+  APP_DISPLAY_NAME: Mission Control Chat # in-app wording (mcAppName)
+  APP_HOME_SCREEN_NAME: Chat # MIS-294: the name under the icon (CFBundleDisplayName) only
   PRODUCTION_APP_NAME: Mission Control Chat
   APP_GROUP_IDENTIFIER: group.com.wearemissioncontrol.chat
   BASE_BUNDLE_IDENTIFIER: com.wearemissioncontrol.chat

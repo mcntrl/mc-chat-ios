@@ -44,3 +44,21 @@ Rebase: `git fetch upstream --tags && git rebase release/<new>` and resolve the 
   `Assets.xcassets/MCAppIcons` (alternate appiconsets + 180 px picker previews).
 - Tests: `UnitTests/Sources/MCThemeTests.swift` (every token resolves in every theme, light and dark; text AAA; every
   icon registered); `MCNoPromptsTests.tourThemesAndIcons` screenshots each theme and the icon grid.
+
+## Home-screen name 'Chat' and the ad hoc install page (MIS-294, 9 Dec 2026)
+
+- `app.yml` `APP_HOME_SCREEN_NAME: Chat` is the name under the icon: the app's `CFBundleDisplayName` and the
+  extensions' (`PRODUCT_DISPLAY_NAME`, so the share sheet also reads 'Chat'). `APP_DISPLAY_NAME` stays
+  'Mission Control Chat' and goes into each Info.plist as `mcAppName`; `InfoPlistReader.bundleDisplayName` returns
+  `mcAppName` when set, so every in-app use (sign-in, settings, permission prompts, notification fallback title,
+  pusher name, OAuth client name, user agent) keeps 'Mission Control Chat'. Bundle id, product name and the
+  App Store Connect name are unchanged. CI step 'Check the home-screen name' fails the build unless it reads 'Chat'.
+- Build numbers: TestFlight 17 = run 17 (MIS-293 crash fix, e29826dc). Build 18 = branch `mis-294-chat-adhoc` from
+  e29826dc; `mc-testflight.yml` input `build_number` pins CFBundleVersion so both lanes carry the same number.
+- Ad hoc lane: `mc-testflight.yml` input `adhoc=true` makes `asc_signing.py` also create an `IOS_APP_ADHOC` profile per
+  target (every enabled iPhone/iPad on the team, same temporary distribution certificate), re-exports the same
+  archive with it, checks every embedded profile against `tools/ci/required-udids.txt` (same list as Capsule and
+  Astrocast), the app group on each target and production push, and uploads artifact `mc-chat-ipa`.
+- Install page: `tools/ota/publish_ota.py <run-id>` writes `~/.local/share/mc-chat-ios/ota` (rollback copy in
+  `ota-prev`); `tools/ota/mc_chat_ota.py` (user unit `mc-chat-ota`, 127.0.0.1:18109) serves it, tailnet only at
+  https://missionserver.tail2dabe4.ts.net/mc-chat-ios/. Same bundle id, so it installs over the TestFlight copy.

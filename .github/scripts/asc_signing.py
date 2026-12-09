@@ -35,6 +35,10 @@ def profile_name(ident):
     return "MC Chat CI " + ident
 
 
+def adhoc_name(ident):
+    return "MC Chat AdHoc " + ident
+
+
 def token():
     k = os.environ["ASC_KEY_ID"].strip()
     i = os.environ["ASC_ISSUER_ID"].strip()
@@ -136,6 +140,35 @@ def setup():
         add = (f"        CODE_SIGN_STYLE: Manual\n        CODE_SIGN_IDENTITY: \"{identity}\"\n"
                f"        PROVISIONING_PROFILE_SPECIFIER: \"{name}\"\n")
         open(spec, "w").write(s[:m.end()] + add + s[m.end():])
+
+    # MIS-294: ad hoc lane for the iPhone install page. Same distribution certificate and the same archive, re-signed
+    # at export with an IOS_AD_HOC profile per target that lists every enabled iPhone/iPad on the team.
+    if os.environ.get("ADHOC") == "true":
+        phones = [d for d in devs if d["attributes"]["status"] == "ENABLED"
+                  and d["attributes"].get("platform") in ("IOS", "UNIVERSAL")
+                  and d["attributes"].get("deviceClass") in ("IPHONE", "IPAD", "IPOD")]
+        print(f"ad hoc devices: {len(phones)}")
+        for t, ident in TARGETS.items():
+            name = adhoc_name(ident)
+            for old in call("GET", "profiles", params={"filter[name]": name, "limit": 50})["data"]:
+                call("DELETE", f"profiles/{old['id']}", fatal=False)
+            p = call("POST", "profiles", {"data": {"type": "profiles",
+                     "attributes": {"name": name, "profileType": "IOS_APP_ADHOC"},
+                     "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": ids[t]}},
+                                       "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
+                                       "devices": {"data": [{"type": "devices", "id": d["id"]} for d in phones]}}}})["data"]
+            raw = base64.b64decode(p["attributes"]["profileContent"])
+            with open(os.path.join(PROFILE_DIR, p["attributes"]["uuid"] + ".mobileprovision"), "wb") as f:
+                f.write(raw)
+            pl = plist_of(raw)
+            ents = pl["Entitlements"]
+            print(f"  profile '{name}': devices {len(pl.get('ProvisionedDevices', []))}; "
+                  f"aps {ents.get('aps-environment')}; groups {ents.get('com.apple.security.application-groups')}")
+        with open(os.path.join(TMP, "ExportOptions-adhoc.plist"), "wb") as f:
+            plistlib.dump({"method": "release-testing", "teamID": os.environ["TEAM_ID"],
+                           "signingStyle": "manual", "signingCertificate": identity,
+                           "provisioningProfiles": {ident: adhoc_name(ident) for ident in TARGETS.values()},
+                           "manageAppVersionAndBuildNumber": False, "compileBitcode": False, "thinning": "<none>"}, f)
 
     json.dump({"cert_id": cert_id, "p12_password": pw, "identity": identity, "profiles": profiles},
               open(STATE, "w"), default=str)

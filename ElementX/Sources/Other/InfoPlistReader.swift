@@ -16,6 +16,7 @@ nonisolated struct InfoPlistReader {
         static let bundleShortVersion = "CFBundleShortVersionString"
         static let bundleDisplayName = "CFBundleDisplayName"
         static let productionAppName = "productionAppName"
+        static let mcAppName = "mcAppName"
         static let isNightlyBuild = "isNightlyBuild"
         static let utExportedTypeDeclarationsKey = "UTExportedTypeDeclarations"
         static let utTypeIdentifierKey = "UTTypeIdentifier"
@@ -85,8 +86,13 @@ nonisolated struct InfoPlistReader {
     }
     
     /// Bundle display name of the target
+    /// MC (MIS-294): the home-screen name (CFBundleDisplayName) is the short "Chat"; the app's own wording keeps
+    /// "Mission Control Chat", read from mcAppName when the target sets it.
     var bundleDisplayName: String {
-        infoPlistValue(forKey: Keys.bundleDisplayName)
+        if let name = bundle.object(forInfoDictionaryKey: Keys.mcAppName) as? String, !name.isEmpty {
+            return name
+        }
+        return infoPlistValue(forKey: Keys.bundleDisplayName)
     }
     
     /// The name of the non-X app when it becomes production ready.
