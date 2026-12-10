@@ -121,6 +121,9 @@ class MCNoPromptsTests: XCTestCase {
 
         tourThemesAndIcons()
 
+        // MIS-308: the chat-list bloom on every theme, light and dark, cropped above the first room row.
+        bloomTour()
+
         // MIS-293: the same open-room-and-back loop on a palette theme, then back to Mission Control.
         selectTheme("freedom_7")
         closeSettings()
@@ -156,6 +159,57 @@ class MCNoPromptsTests: XCTestCase {
         }
         sleep(1)
         shot("home-screen")
+    }
+
+    /// MIS-308: for each system appearance and each theme, pick the theme in Settings, close Settings and shoot the top of
+    /// the chat list: status bar, title, search and filter chips, where the bloom is. QA privacy: the shot is cropped
+    /// above the first room row (rocket-qa is in real client rooms), and skipped if no safe crop can be found.
+    /// Starts and ends with Settings open; leaves the light appearance and Mission Control selected.
+    private func bloomTour() {
+        let home = app.buttons[A11yIdentifiers.homeScreen.userAvatar]
+        let ids = ["mission_control", "freedom_7", "liberty_bell_7", "friendship_7", "sigma_7", "deep_field", "voyager", "vacuum"]
+        for appearance in [XCUIDevice.Appearance.light, .dark] {
+            XCUIDevice.shared.appearance = appearance
+            let side = appearance == .dark ? "dark" : "light"
+            for id in ids {
+                selectTheme(id)
+                closeSettings()
+                XCTAssertTrue(home.waitForExistence(timeout: 15), "Room list did not come back (bloom \(id) \(side))")
+                for _ in 0..<2 { app.swipeDown(velocity: .fast) } // list at the top, so no row sits under the bar
+                sleep(2)
+                croppedChatListShot("bloom-\(side)-\(id)")
+                home.tap()
+                XCTAssertTrue(app.buttons["mc-settings-theme"].waitForExistence(timeout: 20), "Settings did not reopen (bloom)")
+            }
+        }
+        XCUIDevice.shared.appearance = .light
+        selectTheme("mission_control")
+    }
+
+    /// The top of the room list only. Cut-off = 4 pt above the highest room row found (any row, even one partly under
+    /// the bar), never more than a third of the screen. No row found = no shot: never guess a crop over real rooms.
+    private func croppedChatListShot(_ name: String) {
+        let screenshot = XCUIScreen.main.screenshot()
+        let window = app.windows.firstMatch.frame
+        let prefix = A11yIdentifiers.homeScreen.roomNamePrefix + ":"
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).allElementsBoundByIndex.prefix(40)
+        guard let rowTop = rows.map(\.frame).filter({ !$0.isEmpty && $0.maxY > 0 }).map(\.minY).min() else {
+            print("MIS-308 bloom shot \(name) skipped: no room row found to crop above")
+            return
+        }
+        let cutoff = min(rowTop - 4, window.height / 3)
+        guard cutoff > 80, let cg = screenshot.image.cgImage else {
+            print("MIS-308 bloom shot \(name) skipped: no safe crop (cut-off \(Int(cutoff)))")
+            return
+        }
+        let scale = CGFloat(cg.height) / window.height
+        guard let top = cg.cropping(to: CGRect(x: 0, y: 0, width: CGFloat(cg.width), height: (cutoff * scale).rounded(.down))) else { return }
+        shots += 1
+        let a = XCTAttachment(image: UIImage(cgImage: top))
+        a.name = String(format: "%02d-%@", shots, name)
+        a.lifetime = .keepAlways
+        add(a)
+        print("MIS-308 bloom shot \(name): top \(Int(cutoff)) of \(Int(window.height)) pt")
     }
 
     /// MIS-291: pick every theme (screenshot of the picker in each, light and dark sides via the swatch), then show the

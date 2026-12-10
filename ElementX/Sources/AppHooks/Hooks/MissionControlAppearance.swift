@@ -99,6 +99,38 @@ enum MCThemeTokens {
         ((\.borderInteractiveSecondary, \.borderInteractiveSecondary), \.outline),
         ((\.borderDisabled, \.borderDisabled), \.outline)
     ] }
+    /// MIS-308: the chat-list bloom (BloomModifier) and highlighted-message wash. Upstream these are Element green.
+    static var subtleStops: [Pair] { [
+        (\.gradientSubtleStop1, \.gradientSubtleStop1), (\.gradientSubtleStop2, \.gradientSubtleStop2),
+        (\.gradientSubtleStop3, \.gradientSubtleStop3), (\.gradientSubtleStop4, \.gradientSubtleStop4),
+        (\.gradientSubtleStop5, \.gradientSubtleStop5), (\.gradientSubtleStop6, \.gradientSubtleStop6)
+    ] }
+    /// MIS-308: the 'super' button gradient (the compose button on the chat list, Join on room previews). Upstream green.
+    static var actionStops: [Pair] { [
+        (\.gradientActionStop1, \.gradientActionStop1), (\.gradientActionStop2, \.gradientActionStop2),
+        (\.gradientActionStop3, \.gradientActionStop3), (\.gradientActionStop4, \.gradientActionStop4)
+    ] }
+}
+
+/// MIS-308: gradient stops derived from a theme's accent and background, per style. Nonisolated and pure (resolved
+/// colours in, resolved colours out), so the trait providers built from them stay safe on SwiftUI's render thread.
+nonisolated enum MCGradient {
+    /// Accent strength over the canvas for the six subtle stops, top to bottom. The last stop is fully transparent, so
+    /// the bloom fades into the background. Dark is a tint, not a band: about half the light strength.
+    static let subtleLight: [CGFloat] = [0.36, 0.21, 0.11, 0.06, 0.03, 0]
+    static let subtleDark: [CGFloat] = [0.20, 0.12, 0.07, 0.04, 0.02, 0]
+
+    static func subtle(accent: UIColor, dark: Bool) -> [UIColor] {
+        (dark ? subtleDark : subtleLight).map { accent.withAlphaComponent($0) }
+    }
+
+    /// Four opaque stops, as Compound's action ramp: pale to deep on light, bright to deep on dark.
+    static func action(accent: UIColor, background: UIColor, dark: Bool) -> [UIColor] {
+        if dark {
+            return [UIColor.white.mcMixed(over: accent, 0.35), accent, accent.mcMixed(over: .black, 0.7), accent.mcMixed(over: background, 0.4)]
+        }
+        return [accent.mcMixed(over: background, 0.45), accent, accent.mcMixed(over: .black, 0.8), accent.mcMixed(over: .black, 0.55)]
+    }
 }
 
 nonisolated extension UIColor {
@@ -139,6 +171,28 @@ extension MCTheme {
     var bubbleOutgoing: UIColor? { dynamic { p, dark in UIColor(mcARGB: p.accent).mcMixed(over: UIColor(mcARGB: p.background), dark ? 0.26 : 0.16) } }
     var bubbleIncoming: UIColor? { dynamic { p, _ in UIColor(mcARGB: p.surfaceHigh) } }
 
+    /// MIS-308: accent and canvas for one style. Mission Control (no palette) uses MC orange on Element's canvases.
+    func gradientBase(dark: Bool) -> (accent: UIColor, background: UIColor) {
+        if let palette = dark ? self.dark : light {
+            return (UIColor(mcARGB: palette.accent), UIColor(mcARGB: palette.background))
+        }
+        return (MissionControl.orange, UIColor(mcARGB: dark ? 0xFF101317 : 0xFFFFFFFF))
+    }
+
+    /// MIS-308: the six bloom stops, light and dark, for every theme (none is left on Compound's green).
+    var subtleStops: [UIColor] {
+        let (d, l) = (gradientBase(dark: true), gradientBase(dark: false))
+        return zip(MCGradient.subtle(accent: d.accent, dark: true), MCGradient.subtle(accent: l.accent, dark: false))
+            .map { UIColor.mcStyled(dark: $0, light: $1) }
+    }
+
+    var actionStops: [UIColor] {
+        let (d, l) = (gradientBase(dark: true), gradientBase(dark: false))
+        return zip(MCGradient.action(accent: d.accent, background: d.background, dark: true),
+                   MCGradient.action(accent: l.accent, background: l.background, dark: false))
+            .map { UIColor.mcStyled(dark: $0, light: $1) }
+    }
+
     /// Writes the theme into Compound's runtime overrides (both the SwiftUI and UIKit sets). Palette-less themes
     /// clear the surface overrides, so switching back to Mission Control restores Element's neutrals exactly.
     func apply(colors: CompoundColors, uiColors: CompoundUIColors) {
@@ -154,6 +208,8 @@ extension MCTheme {
         for (pair, slot) in MCThemeTokens.surfaces {
             set([pair], dynamic { p, _ in UIColor(mcARGB: p[keyPath: slot]) })
         }
+        for (pair, colour) in zip(MCThemeTokens.subtleStops, subtleStops) { set([pair], colour) }
+        for (pair, colour) in zip(MCThemeTokens.actionStops, actionStops) { set([pair], colour) }
         colors.bubbleIncomingOverride = bubbleIncoming.map { Color(uiColor: $0) }
         colors.bubbleOutgoingOverride = bubbleOutgoing.map { Color(uiColor: $0) }
     }

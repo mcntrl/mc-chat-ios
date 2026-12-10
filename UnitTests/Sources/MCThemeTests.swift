@@ -90,6 +90,50 @@ final class MCThemeTests {
         #expect(resolved == all.count * 2)
     }
 
+    /// MIS-308: no theme leaves the bloom (subtle) or 'super' button (action) stops on Compound's green, in light or
+    /// dark; the bloom is the theme's accent, fades to clear, and is a tint on dark (never a bright band).
+    @Test
+    func testNoThemeLeavesGradientStopsAtCompoundDefaults() {
+        defer { restore() }
+        let stock = CompoundUIColorTokens()
+        let pairs = MCThemeTokens.subtleStops + MCThemeTokens.actionStops
+        #expect(MCThemeTokens.subtleStops.count == 6 && MCThemeTokens.actionStops.count == 4)
+        func rgba(_ c: UIColor, _ traits: UITraitCollection) -> [CGFloat] {
+            var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+            c.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [r, g, b, a]
+        }
+        func same(_ x: [CGFloat], _ y: [CGFloat]) -> Bool { zip(x, y).allSatisfy { abs($0 - $1) < 0.004 } }
+        for theme in MCTheme.all {
+            theme.apply(colors: colors, uiColors: uiColors)
+            for style in styles {
+                let traits = UITraitCollection(userInterfaceStyle: style)
+                let dark = style == .dark
+                for (index, (_, uiKit)) in pairs.enumerated() {
+                    let ours = rgba(uiColors[dynamicMember: uiKit], traits)
+                    let upstream = rgba(stock[keyPath: uiKit], traits)
+                    // The last subtle stop is transparent upstream too: only its colour channels are irrelevant.
+                    if index == 5 {
+                        #expect(ours[3] == 0, "\(theme.id): bloom must fade to clear in \(style.rawValue)")
+                        continue
+                    }
+                    #expect(!same(ours, upstream), "\(theme.id) \(uiKit) is still Compound's default in \(style.rawValue)")
+                }
+                let accent = rgba(theme.gradientBase(dark: dark).accent, traits)
+                let top = rgba(uiColors.gradientSubtleStop1, traits)
+                #expect(same(Array(top.prefix(3)), Array(accent.prefix(3))), "\(theme.id): bloom is not the theme accent (\(style.rawValue))")
+                #expect(top[3] <= (dark ? 0.2 : 0.36) + 0.001, "\(theme.id): bloom too strong in \(style.rawValue)")
+                let alphas = MCThemeTokens.subtleStops.map { rgba(uiColors[dynamicMember: $0.1], traits)[3] }
+                #expect(alphas == alphas.sorted(by: >), "\(theme.id): bloom must fade monotonically (\(style.rawValue))")
+                #expect(same(rgba(uiColors.gradientActionStop2, traits), accent), "\(theme.id): action ramp must run through the accent")
+            }
+            // SwiftUI side carries the same overrides as UIKit.
+            for (swiftUI, _) in pairs {
+                #expect(colors[dynamicMember: swiftUI] != CompoundColorTokens()[keyPath: swiftUI], "\(theme.id) \(swiftUI) not overridden")
+            }
+        }
+    }
+
     @Test
     func testSwitchingBackToMissionControlClearsSurfaceOverrides() {
         defer { restore() }

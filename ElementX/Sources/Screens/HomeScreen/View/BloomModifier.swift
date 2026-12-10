@@ -47,8 +47,9 @@ private struct BloomModifier: ViewModifier {
                     .ignoresSafeArea(edges: .all)
                     .frame(height: height)
                     .allowsHitTesting(false)
-                    // Does not render properly on dark themes otherwise
-                    .colorScheme(.light)
+                // MIS-308: no forced light scheme. Upstream's dark stops are opaque, so the bloom drew a solid band and
+                // was pinned to light; MC's stops (MCGradient) are translucent accent in both styles and fade to clear,
+                // and they follow the theme (Compound's colour overrides are observable, so a theme switch redraws this).
             }
     }
 }
@@ -64,8 +65,14 @@ private struct OldBloomModifier: ViewModifier {
     @State private var bloom = Bloom()
     
     func body(content: Content) -> some View {
+        // MIS-308: reading the stop here makes a theme switch re-run the introspection, which re-renders the cached
+        // image (canUse compares against the current stop).
+        let stop = Color.compound.gradientSubtleStop1
         content
-            .introspect(.viewController, on: .supportedVersions, customize: configureBloom)
+            .introspect(.viewController, on: .supportedVersions) { controller in
+                _ = stop
+                configureBloom(controller: controller)
+            }
     }
     
     private func configureBloom(controller: UIViewController) {
@@ -94,9 +101,9 @@ private struct OldBloomModifier: ViewModifier {
             return bloom
         }
         
-        // There's a bug somewhere when rendering in dark mode (which we've mistakenly not been doing)
-        // which results in the first 5 stops not having any alpha, only the last one…
-        let newImage = ImageRenderer(content: bloomGradient /* .colorScheme(colorScheme) */ ).uiImage
+        // MIS-308: upstream skipped the colour scheme because its dark stops are opaque (no alpha). MC's stops are
+        // translucent in both styles, so render in the current scheme: a dark theme gets its dark tint.
+        let newImage = ImageRenderer(content: bloomGradient.environment(\.colorScheme, colorScheme)).uiImage
         
         bloom.image = newImage
         bloom.colorScheme = colorScheme
