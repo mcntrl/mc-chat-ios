@@ -334,11 +334,11 @@ class MCNoPromptsTests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let sbHits = springboard.descendants(matching: .any).allElementsBoundByIndex.prefix(300)
             .filter { $0.frame.contains(point) && $0.frame.width < 1000 }
-            .map { "\($0.elementType.rawValue)/\(safeID($0.identifier))" }
+            .map { "\($0.elementType.rawValue)/\(safeID($0.identifier))/\(Int($0.frame.minX)),\(Int($0.frame.minY)) \(Int($0.frame.width))x\(Int($0.frame.height))/\(String($0.label.prefix(30)))" }
         let others = ["com.apple.Passwords", "com.apple.AuthKitUIService", "com.apple.SafariViewService",
                       "com.apple.PassbookUIService", "com.apple.CoreAuthUI"]
             .map { "\($0.split(separator: ".").last ?? ""):\(XCUIApplication(bundleIdentifier: $0).state.rawValue)" }
-        return "app state \(app.state.rawValue), app hits \(hits.suffix(12)), springboard hits \(sbHits.suffix(8)), others \(others)"
+        return "app state \(app.state.rawValue), app hits \(hits.suffix(12)), springboard \(springboard.state.rawValue) windows \(springboard.windows.count) hits \(sbHits.suffix(10)), others \(others)"
     }
 
     private func selectTheme(_ id: String) {
