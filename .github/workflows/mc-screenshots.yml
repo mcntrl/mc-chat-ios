@@ -6,6 +6,10 @@ name: Screenshots (no encryption prompts)
 
 on:
   workflow_dispatch:
+    inputs:
+      device:
+        description: "Simulator to prefer (comma list, first match wins), e.g. Duo or Pro"
+        default: "Duo,Pro"
 
 concurrency:
   group: screenshots-${{ github.ref }}
@@ -16,35 +20,48 @@ permissions:
 
 jobs:
   screenshots:
-    runs-on: xcode-27
-    timeout-minutes: 90
+    # MIS-282: the Mac Studio self-hosted runner only. Lock + own simulator + always() clean-up (tools/ci/studio_ci.sh).
+    runs-on: [self-hosted, groundstation]
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           lfs: false
           persist-credentials: false
 
-      - name: Select Xcode 27
+      - name: Xcode (the Studio's selected Xcode; no sudo on the runner)
         run: |
-          XC=$(for x in /Applications/Xcode_27*.app; do r=$(cd "$x" && pwd -P); echo "$r"; done | grep -viE 'candidate|beta|_rc' | sort -uV | tail -1)
-          case "$XC" in *andidate*|*eta*|"") echo "No release Xcode 27 found"; exit 1;; esac
-          sudo xcode-select -s "$XC"
-          xcodebuild -version
+          bash tools/ci/studio_ci.sh preflight
+          echo "SPM_DIR=$HOME/.ci-cache/mc-chat-ios/spm" >> "$GITHUB_ENV"
+
+      - name: Studio lock (one simulator job at a time across repos)
+        run: bash tools/ci/studio_ci.sh lock
 
       - name: Generate the Xcode project (XcodeGen)
         run: |
-          brew install xcodegen
+          command -v xcodegen > /dev/null || brew install xcodegen
           xcodegen
 
       - name: Fresh simulator
         id: sim
         run: |
-          RT=$(xcrun simctl list runtimes iOS -j | python3 -c "import json,sys;r=[x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable']];print(r[-1]['identifier'])")
-          DT=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys;d=[x['identifier'] for x in json.load(sys.stdin)['devicetypes'] if x['name'].startswith('iPhone') and 'Pro' in x['name'] and 'Max' not in x['name']];print(d[-1])")
-          UDID=$(xcrun simctl create "MC Chat QA" "$DT" "$RT")
-          echo "Simulator $UDID ($DT on $RT)"
+          # This run's own iPhone Pro; the clean-up step deletes it.
+          UDID=$(bash tools/ci/studio_ci.sh sim main "${{ inputs.device || 'Duo,Pro' }}") || exit 1
+          echo "Simulator $UDID ($(cat "$RUNNER_TEMP/sim-pick.txt"))"
           xcrun simctl boot "$UDID"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          touch "$RUNNER_TEMP/crash-marker" # MIS-293: crash reports newer than this belong to this run
+
+      - name: Theme and app icon unit tests (MIS-291)
+        run: |
+          set -o pipefail
+          xcodebuild test -project ElementX.xcodeproj -scheme UnitTests \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -only-testing:UnitTests/MCThemeTests \
+            -derivedDataPath build/dd -clonedSourcePackagesDirPath "$SPM_DIR" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            > unit.log 2>&1 || { grep -E "error:|failed|XCTAssert" unit.log | sort -u | head -60; tail -30 unit.log; exit 1; }
+          grep -E "Test Case .*(passed|failed)|Executed|^[✔✘] Test" unit.log | tail -12 # XCTest and Swift Testing lines
 
       - name: Sign in and screenshot
         env:
@@ -57,13 +74,46 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -only-testing:IntegrationTests/MCNoPromptsTests \
             -resultBundlePath build/shots.xcresult \
+            -derivedDataPath build/dd -clonedSourcePackagesDirPath "$SPM_DIR" \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             > test.log 2>&1 || FAILED=1
           # XCTest logs typed text; scrub the password before anything is printed or uploaded.
           python3 -c "import os;p=os.environ['TEST_RUNNER_MC_QA_PASSWORD'];s=open('test.log',errors='replace').read();open('test.log','w').write(s.replace(p,'[REDACTED]'))"
           [ -z "$FAILED" ] || { grep -E "error:|failed|XCTAssert|Encryption/verification|FORBIDDEN" test.log | sort -u | head -60; tail -40 test.log; FAILED=1; }
           grep -E "Test Case .*(passed|failed|skipped)|Executed" test.log | tail -5
+          grep -E "^MIS-(293|308) " test.log | sort -u | head -40 || true # layout facts only (sizes, fixed identifiers)
           exit ${FAILED:-0}
+
+      # MIS-293: if the app crashed, print the crashing thread from the simulator's crash report (symbols and image
+      # names only: no memory, no screen content). The report itself never leaves the Studio.
+      - name: Crash report (app crashes only)
+        if: always()
+        run: |
+          find "$HOME/Library/Logs/DiagnosticReports" -name '*.ips' -newer "$RUNNER_TEMP/crash-marker" 2>/dev/null | while read -r f; do
+            python3 - "$f" <<'EOF'
+          import json, sys
+          raw = open(sys.argv[1], errors="replace").read()
+          head, _, body = raw.partition("\n")
+          h = json.loads(head)
+          if "ElementX" not in raw[:4000] and "wearemissioncontrol" not in raw[:4000]:
+              sys.exit(0)
+          b = json.loads(body)
+          imgs = b.get("usedImages", [])
+          ex = b.get("exception", {})
+          print("== crash", h.get("app_name"), h.get("bundleID"), h.get("timestamp"), ex.get("type"), ex.get("signal"), ex.get("codes", ""))
+          term = b.get("termination", {})
+          print("termination:", term.get("indicator", ""), (term.get("details") or [""])[:1])
+          asi = b.get("asi") or {}
+          for k, v in asi.items():
+              print("asi", k, str(v)[:600])
+          t = b["threads"][b.get("faultingThread", 0)]
+          print("queue:", t.get("queue", ""))
+          for i, fr in enumerate(t.get("frames", [])[:60]):
+              img = imgs[fr["imageIndex"]].get("name", "?") if fr.get("imageIndex") is not None and fr["imageIndex"] < len(imgs) else "?"
+              print(f"{i:2} {img:28} {fr.get('symbol', hex(fr.get('imageOffset', 0)))}")
+          EOF
+            rm -f "$f"
+          done
 
       - name: Export screenshots
         if: always()
@@ -77,6 +127,11 @@ jobs:
           for test in m:
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
+                  # Only the test's own PNG shots: Xcode's failure-triage dumps are text (screen contents) and
+                  # their names contain characters upload-artifact rejects.
+                  if not name.lower().endswith(".png"):
+                      continue
+                  name = "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
                   shutil.copy(os.path.join("raw", a["exportedFileName"]), os.path.join("shots", name))
           print("\n".join(sorted(os.listdir("shots"))))
           EOF
@@ -94,5 +149,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-log
-          path: test.log
+          # unit.log only: test.log carries accessibility dumps of the room list (real rooms); it stays on the Studio.
+          path: unit.log
           if-no-files-found: ignore
+
+      # MIS-282: the Studio is persistent. Last step, so the uploads above still find their files.
+      - name: Clean up the Studio (simulator, build tree, lock)
+        if: always()
+        run: |
+          rm -rf shots raw test.log unit.log
+          bash tools/ci/studio_ci.sh cleanup
