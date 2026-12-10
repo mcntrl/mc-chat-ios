@@ -81,7 +81,7 @@ jobs:
           python3 -c "import os;p=os.environ['TEST_RUNNER_MC_QA_PASSWORD'];s=open('test.log',errors='replace').read();open('test.log','w').write(s.replace(p,'[REDACTED]'))"
           [ -z "$FAILED" ] || { grep -E "error:|failed|XCTAssert|Encryption/verification|FORBIDDEN" test.log | sort -u | head -60; tail -40 test.log; FAILED=1; }
           grep -E "Test Case .*(passed|failed|skipped)|Executed" test.log | tail -5
-          grep -E "^MIS-293 " test.log | sort -u | head -10 || true # layout facts only (sizes, fixed identifiers)
+          grep -E "^MIS-(293|308) " test.log | sort -u | head -40 || true # layout facts only (sizes, fixed identifiers)
           exit ${FAILED:-0}
 
       # MIS-293: if the app crashed, print the crashing thread from the simulator's crash report (symbols and image
