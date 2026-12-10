@@ -288,11 +288,21 @@ class MCNoPromptsTests: XCTestCase {
                 sleep(1)
             }
             print("MIS-293 tap: hittable \(qaRoom.isHittable), y \(Int(qaRoom.frame.midY)) of \(Int(app.windows.firstMatch.frame.height))")
+            // MIS-308: on a loaded Studio the row is in the list but not yet hittable (first sync still settling), and a
+            // tap then is swallowed. Wait for it as a person would, and tap once more if the room has not opened.
+            let settle = Date()
+            while !qaRoom.isHittable, Date().timeIntervalSince(settle) < 60 { sleep(2); bringOnScreen(qaRoom) }
+            if pass == 1 { print("MIS-308 row hittable \(qaRoom.isHittable) after \(Int(Date().timeIntervalSince(settle))) s") }
             qaRoom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             // The room header is there whatever the composer mode (plain or rich text) or permissions.
             let header = app.descendants(matching: .any)[A11yIdentifiers.roomScreen.name].firstMatch
             let composer = app.descendants(matching: .any)[A11yIdentifiers.roomScreen.messageComposer].firstMatch
-            let opened = header.waitForExistence(timeout: 30) || composer.exists
+            var opened = header.waitForExistence(timeout: 15) || composer.exists
+            if !opened, qaRoom.exists {
+                print("MIS-308 retap (pass \(pass))")
+                qaRoom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                opened = header.waitForExistence(timeout: 30) || composer.exists
+            }
             if !opened { print("MIS-308 probe: \(overlayFacts(at: qaRoom.frame))") }
             XCTAssertTrue(opened, "Room did not open (\(theme), pass \(pass)); \(screenFacts())")
             if pass == 1 { print("MIS-293 room open: \(screenFacts())") }
