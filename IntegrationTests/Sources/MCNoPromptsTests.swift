@@ -168,9 +168,10 @@ class MCNoPromptsTests: XCTestCase {
     private func bloomTour() {
         let home = app.buttons[A11yIdentifiers.homeScreen.userAvatar]
         let ids = ["mission_control", "freedom_7", "liberty_bell_7", "friendship_7", "sigma_7", "deep_field", "voyager", "vacuum"]
-        for appearance in [XCUIDevice.Appearance.light, .dark] {
-            XCUIDevice.shared.appearance = appearance
-            let side = appearance == .dark ? "dark" : "light"
+        // The in-app Appearance picker (Settings > Appearance), as a user would; the simulator-wide appearance did not
+        // reach the app on the Studio (the window's overrideUserInterfaceStyle wins).
+        for side in ["light", "dark"] {
+            setAppAppearance(side == "dark" ? "Dark" : "Light")
             for id in ids {
                 selectTheme(id)
                 closeSettings()
@@ -182,8 +183,21 @@ class MCNoPromptsTests: XCTestCase {
                 XCTAssertTrue(app.buttons["mc-settings-theme"].waitForExistence(timeout: 20), "Settings did not reopen (bloom)")
             }
         }
-        XCUIDevice.shared.appearance = .light
+        setAppAppearance("System")
         selectTheme("mission_control")
+    }
+
+    /// Settings > Appearance picker (a SwiftUI menu): System, Dark or Light. Settings must be open.
+    private func setAppAppearance(_ title: String) {
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Appearance")).firstMatch
+        for _ in 0..<5 where !picker.isHittable { app.swipeDown() }
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "Settings has no Appearance picker")
+        picker.tap()
+        let item = app.buttons[title].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "Appearance picker has no \(title)")
+        item.tap()
+        sleep(1)
+        print("MIS-308 appearance: \(title)")
     }
 
     /// The top of the room list only. Cut-off = 4 pt above the highest room row found (any row, even one partly under
