@@ -279,6 +279,7 @@ class MCNoPromptsTests: XCTestCase {
             let header = app.descendants(matching: .any)[A11yIdentifiers.roomScreen.name].firstMatch
             let composer = app.descendants(matching: .any)[A11yIdentifiers.roomScreen.messageComposer].firstMatch
             let opened = header.waitForExistence(timeout: 30) || composer.exists
+            if !opened { print("MIS-308 probe: \(overlayFacts(at: qaRoom.frame))") }
             XCTAssertTrue(opened, "Room did not open (\(theme), pass \(pass)); \(screenFacts())")
             if pass == 1 { print("MIS-293 room open: \(screenFacts())") }
             sleep(2) // let the timeline load, as a person would
@@ -320,6 +321,24 @@ class MCNoPromptsTests: XCTestCase {
             if element.isHittable, y > height * 0.2, y < height * 0.8 { return }
             if y >= height * 0.8 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
         }
+    }
+
+    /// MIS-308: what sits over a point when a tap is swallowed. Element types and identifiers only (room-row identifiers,
+    /// which carry the room name after ':', are reduced to their prefix), no labels: rocket-qa is in real client rooms.
+    private func overlayFacts(at rect: CGRect) -> String {
+        let point = CGPoint(x: rect.midX, y: rect.midY)
+        func safeID(_ id: String) -> String { id.split(separator: ":").first.map(String.init) ?? "" }
+        let hits = app.descendants(matching: .any).allElementsBoundByIndex.prefix(500)
+            .filter { $0.frame.contains(point) && $0.frame.height < 400 }
+            .map { "\($0.elementType.rawValue)/\(safeID($0.identifier))/\(Int($0.frame.minY))-\(Int($0.frame.maxY))" }
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let sbHits = springboard.descendants(matching: .any).allElementsBoundByIndex.prefix(300)
+            .filter { $0.frame.contains(point) && $0.frame.width < 1000 }
+            .map { "\($0.elementType.rawValue)/\(safeID($0.identifier))" }
+        let others = ["com.apple.Passwords", "com.apple.AuthKitUIService", "com.apple.SafariViewService",
+                      "com.apple.PassbookUIService", "com.apple.CoreAuthUI"]
+            .map { "\($0.split(separator: ".").last ?? ""):\(XCUIApplication(bundleIdentifier: $0).state.rawValue)" }
+        return "app state \(app.state.rawValue), app hits \(hits.suffix(12)), springboard hits \(sbHits.suffix(8)), others \(others)"
     }
 
     private func selectTheme(_ id: String) {
