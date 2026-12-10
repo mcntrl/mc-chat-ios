@@ -257,7 +257,22 @@ class MCNoPromptsTests: XCTestCase {
                                                       prefix + "QA", prefix + "Rocket QA")).firstMatch
         XCTAssertTrue(qaRoom.waitForExistence(timeout: 30), "No QA room in the room list")
         for pass in 1...3 {
+            // MIS-308: something covered the list on the Studio (row not hittable mid-screen). Dismiss the late Save
+            // Password offer and log what system UI is up: counts and system button labels only, never row text.
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            dismissSavePassword(springboard)
             bringOnScreen(qaRoom)
+            if !qaRoom.isHittable {
+                let labels = (springboard.alerts.buttons.allElementsBoundByIndex + app.alerts.buttons.allElementsBoundByIndex
+                              + app.sheets.buttons.allElementsBoundByIndex).prefix(8).map(\.label)
+                print("MIS-308 overlay: app alerts \(app.alerts.count), app sheets \(app.sheets.count), springboard alerts \(springboard.alerts.count), buttons \(labels)")
+                for label in ["Not Now", "Never", "Close", "Cancel", "Dismiss"] {
+                    for owner in [app!, springboard] where owner.alerts.buttons[label].exists || owner.sheets.buttons[label].exists {
+                        (owner.alerts.buttons[label].exists ? owner.alerts.buttons[label] : owner.sheets.buttons[label]).firstMatch.tap()
+                    }
+                }
+                sleep(1)
+            }
             print("MIS-293 tap: hittable \(qaRoom.isHittable), y \(Int(qaRoom.frame.midY)) of \(Int(app.windows.firstMatch.frame.height))")
             qaRoom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             // The room header is there whatever the composer mode (plain or rich text) or permissions.
