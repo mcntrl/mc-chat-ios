@@ -200,6 +200,8 @@ jobs:
           codesign -d --entitlements :- "$APP" 2>/dev/null | grep -A1 aps-environment | grep -q production \
             || { echo "::error::app is not signed with production push"; exit 1; }
           echo "required devices present in every profile; push entitlement production"
+          # MIS-311: the ad hoc build runs only while its signer is valid at Apple. Fail here, not on the phone.
+          python3 tools/ota/ipa_signer.py build/adhoc-out/MCChat.ipa --require-good
 
       - name: Ad hoc IPA artifact
         if: ${{ !inputs.unsigned && inputs.adhoc }}
@@ -209,7 +211,10 @@ jobs:
           path: build/adhoc-out/MCChat.ipa
           retention-days: 5
 
-      - name: Revoke temporary certificate
+      # MIS-311: TestFlight-only runs revoke their temporary certificate (App Store Connect re-signs uploads). Ad hoc
+      # runs sign with the standing MC Chat certificate and revoke nothing: the install-page IPA is only as alive as
+      # its signer. asc_signing.py also refuses to revoke the standing certificate or a published build's signer.
+      - name: Revoke temporary certificate (TestFlight-only runs; never the ad hoc certificate)
         if: ${{ always() && !inputs.unsigned }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -218,6 +223,10 @@ jobs:
         run: |
           [ -n "$CI_PY" ] || CI_PY=python3
           "$CI_PY" .github/scripts/asc_signing.py revoke || true
+
+      - name: Ad hoc signer still good after the revoke step
+        if: ${{ !inputs.unsigned && inputs.adhoc }}
+        run: python3 tools/ota/ipa_signer.py build/adhoc-out/MCChat.ipa --require-good
 
       - name: Logs
         if: always()

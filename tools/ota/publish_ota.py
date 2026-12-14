@@ -3,6 +3,11 @@
 
 Usage: publish_ota.py <github-run-id> [--expect-build N]   publish; the replaced build becomes the rollback copy
        publish_ota.py --rollback                          swap live and rollback copy (run again to roll forward)
+       publish_ota.py --check                             ask Apple (OCSP) about the live and rollback signers now
+
+MIS-311: publishing fails unless the IPA's signing certificate is `good` at Apple OCSP (tools/ota/ipa_signer.py);
+build.json records the signer serials of the live build and the rollback copy; a rollback copy whose signer is no
+longer good is dropped, and --rollback refuses one.
 
 Downloads the run's `mc-chat-ipa` artifact (mc-testflight.yml with adhoc=true), checks the bundle id, the home-screen
 name and that every registered phone is in EVERY embedded profile (app + extensions), and writes MCChat.ipa +
@@ -17,10 +22,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ipa_signer  # noqa: E402  (MIS-311: signer + OCSP check)
 
 REPO = "mcntrl/mc-chat-ios"
 BASE_URL = "https://missionserver.tail2dabe4.ts.net/mc-chat-ios"
@@ -115,6 +124,20 @@ def main(run_id, expect_build=None):
             devices, expires = len(have), prof.get("ExpirationDate")
     print(f"profile check: all {len(want)} required device(s) present in {len(profiles)} profile(s)")
 
+    # MIS-311: an ad hoc build runs only while its signing certificate is valid. Refuse to publish otherwise.
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td) / "MCChat.ipa"
+        f.write_bytes(ipa)
+        signers = ipa_signer.check_ipa(str(f))
+    for where, r in signers:
+        print(f"signer {where}: {r['serial']} '{r['subject']}' OCSP {r['status']}")
+    bad = [w for w, r in signers if r["status"] != "good"]
+    serials = sorted({r["serial"] for _, r in signers})
+    if bad or not signers or len(serials) != 1:
+        sys.exit(f"NOT PUBLISHED: signing certificate not `good` at Apple OCSP for {', '.join(bad) or 'the IPA'} "
+                 f"(serials {', '.join(serials)})")
+    signer = serials[0]
+
     tmp = OTA_DIR.with_name("ota.new")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
@@ -151,10 +174,11 @@ text-decoration:none;font-weight:700;font-size:19px}}small{{color:#857F74}}ol{{t
 <small>Mission Control &middot; ad hoc build for registered iPhones &middot; tailnet only &middot; built {built}</small></div></body></html>
 """)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-    (tmp / "build.json").write_text(json.dumps({"run": int(run_id), "version": version, "build": build,
-                                                  "home_screen_name": info.get("CFBundleDisplayName"),
-                                                  "devices_in_profile": devices, "profile_expires": str(expires),
-                                                  "published": stamp}, indent=2))
+    meta = {"run": int(run_id), "version": version, "build": build,
+            "home_screen_name": info.get("CFBundleDisplayName"),
+            "devices_in_profile": devices, "profile_expires": str(expires),
+            "signer_serial": signer, "signer_ocsp_at_publish": "good", "published": stamp}
+    (tmp / "build.json").write_text(json.dumps(meta, indent=2))
     live, live_prev = build_of(OTA_DIR), build_of(PREV_DIR)
     if live is not None and live != str(build):
         old_prev = PREV_DIR.with_name("ota-prev.old")
@@ -173,9 +197,54 @@ text-decoration:none;font-weight:700;font-size:19px}}small{{color:#857F74}}ol{{t
         tmp.rename(OTA_DIR)
         shutil.rmtree(old, ignore_errors=True)
         print(f"rollback copy unchanged: build {live_prev or 'none'}")
+    drop_dead_rollback()
+    record_rollback_signer()
     print(f"PUBLISHED Mission Control Chat {version} ({build}) from run {run_id}: {len(ipa)} bytes, "
-          f"profile devices={devices}, expires={expires}")
+          f"profile devices={devices}, expires={expires}, signer {signer} (OCSP good)")
     print(f"page: {BASE_URL}/")
+
+
+def signer_status(d):
+    """(serials, all good?) for the IPA in OTA dir d, or (None, False) if there is none."""
+    ipa = d / "MCChat.ipa"
+    if not ipa.exists():
+        return None, False
+    res = ipa_signer.check_ipa(str(ipa))
+    return sorted({r["serial"] for _, r in res}), bool(res) and all(r["status"] == "good" for _, r in res)
+
+
+def drop_dead_rollback():
+    """A rollback copy whose signer is revoked cannot run on a phone: remove it rather than offer it (MIS-311)."""
+    serials, good = signer_status(PREV_DIR)
+    if serials is not None and not good:
+        b = build_of(PREV_DIR)
+        shutil.rmtree(PREV_DIR, ignore_errors=True)
+        print(f"rollback copy build {b} DROPPED: its signer {', '.join(serials)} is not good at Apple OCSP")
+
+
+def record_rollback_signer():
+    """Live build.json names the rollback copy's signer too, so CI's revoke step can refuse to touch it."""
+    f = OTA_DIR / "build.json"
+    meta = json.loads(f.read_text())
+    serials, _ = signer_status(PREV_DIR)
+    meta["rollback_build"] = build_of(PREV_DIR)
+    meta["rollback_signer_serial"] = serials[0] if serials else None
+    f.write_text(json.dumps(meta, indent=2))
+
+
+def check():
+    """Ask Apple now whether the live build and the rollback copy are still signed with a good certificate."""
+    rc = 0
+    for label, d in (("live", OTA_DIR), ("rollback", PREV_DIR)):
+        if not (d / "MCChat.ipa").exists():
+            print(f"{label}: none"); continue
+        print(f"{label}: build {build_of(d)}")
+        for where, r in ipa_signer.check_ipa(str(d / "MCChat.ipa")):
+            extra = f", revoked {r['revoked_at']}" if r["revoked_at"] else ""
+            print(f"  {where}: signer {r['serial']} OCSP {r['status']}{extra}")
+            if r["status"] != "good":
+                rc = 2
+    return rc
 
 
 def build_of(d):
@@ -189,6 +258,10 @@ def rollback():
     live, prev = build_of(OTA_DIR), build_of(PREV_DIR)
     if prev is None or not (PREV_DIR / "MCChat.ipa").exists():
         sys.exit(f"NOT ROLLED BACK: no complete rollback copy in {PREV_DIR}")
+    serials, good = signer_status(PREV_DIR)
+    if not good:
+        sys.exit(f"NOT ROLLED BACK: rollback build {prev} is signed with {', '.join(serials or ['?'])}, "
+                 "which is not good at Apple OCSP; it cannot run on a phone")
     swap = OTA_DIR.with_name("ota.swap")
     if swap.exists():
         sys.exit(f"NOT ROLLED BACK: {swap} exists from an interrupted swap; inspect it first")
@@ -202,6 +275,8 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a == ["--rollback"]:
         rollback()
+    elif a == ["--check"]:
+        sys.exit(check())
     elif a and a[0].isdigit():
         exp = a[a.index("--expect-build") + 1] if "--expect-build" in a else None
         main(a[0], exp)
