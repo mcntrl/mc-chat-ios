@@ -153,6 +153,14 @@ final class MCThemeTests {
         #expect(MCAppIcon.primary.id == "astronaut" && MCAppIcon.primary.alternateName == nil)
         #expect(MCAppIcon.all.first == MCAppIcon.primary)
         #expect(MCAppIcon.all.first { $0.id == "ink" }?.alternateName == "AppIcon-Ink")
+        // MIS-312: the three dark Squawk Box icons sit directly after Squawk Box, with their picker labels.
+        let realistic = MCAppIcon.realistic.map(\.id)
+        if let squawk = realistic.firstIndex(of: "squawkbox") {
+            #expect(Array(realistic[(squawk + 1)...].prefix(3)) == ["squawkgunmetal", "squawkblack", "squawkgo"])
+        } else {
+            Issue.record("Squawk Box missing from the picker")
+        }
+        #expect(MCAppIcon.realistic.filter { $0.id.hasPrefix("squawk") && $0.id != "squawkbox" }.map(\.name) == ["Gunmetal", "Console Black", "Go"])
         let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
         let alternates = (icons?["CFBundleAlternateIcons"] as? [String: Any]) ?? [:]
         for icon in MCAppIcon.all {

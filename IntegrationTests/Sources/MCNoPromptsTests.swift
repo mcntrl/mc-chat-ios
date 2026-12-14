@@ -253,6 +253,13 @@ class MCNoPromptsTests: XCTestCase {
         XCTAssertTrue(firstIcon.waitForExistence(timeout: 10), "App icon picker is empty")
         sleep(1)
         shot("app-icons")
+        // MIS-312: Gunmetal, Console Black and Go are in the picker, right after Squawk Box.
+        for id in ["squawkgunmetal", "squawkblack", "squawkgo"] {
+            let cell = app.buttons["mc-icon-\(id)"].firstMatch
+            for _ in 0..<3 where !cell.exists || !cell.isHittable { app.swipeUp() }
+            XCTAssertTrue(cell.waitForExistence(timeout: 10), "App icon picker has no \(id)")
+        }
+        shot("app-icons-squawk-dark")
         let ice = app.buttons["mc-icon-ice"].firstMatch
         for _ in 0..<4 where !ice.exists || !ice.isHittable { app.swipeUp() }
         XCTAssertTrue(ice.waitForExistence(timeout: 10), "App icon picker incomplete")

@@ -60,6 +60,10 @@ SKEUO = {
     "headset": "Headset",
     "hotline": "Hotline",
     "squawkbox": "Squawk Box",
+    # MIS-312: dark variations of Squawk Box (Eddie 14 Dec: A, B and E). Sources gunmetal/crackle/go from squawk_dark.py.
+    "squawkgunmetal": "Gunmetal",
+    "squawkblack": "Console Black",
+    "squawkgo": "Go",
     "commkeys": "Comm Keys",
     "ptube": "Tube Mail",
     "crt": "CRT",
@@ -67,13 +71,22 @@ SKEUO = {
 }
 
 
-def appiconset(name, light, tinted):
+# MIS-312: realistic icons that have dark art get a real iOS dark slot: id -> SKEUO id whose rendering is the dark
+# image. Every other realistic icon has one drawing only, so its dark slot repeats the light image (iOS then shows the
+# same icon in dark mode; there is no dark art for them, and auto-darkening skeuomorphic art looks muddy). The dark
+# source stays separately selectable under its own id.
+DARK = {
+    "squawkbox": "squawkgunmetal",
+}
+
+
+def appiconset(name, light, tinted, dark=None):
     d = os.path.join(OUT, f"AppIcon-{name}.appiconset")
     os.makedirs(d, exist_ok=True)
     for f in os.listdir(d):
         os.remove(os.path.join(d, f))
     Image.open(light).save(os.path.join(d, "light.png"), optimize=True)
-    Image.open(light).save(os.path.join(d, "dark.png"), optimize=True)
+    Image.open(dark or light).save(os.path.join(d, "dark.png"), optimize=True)
     Image.open(tinted).save(os.path.join(d, "tinted.png"), optimize=True)
     img = {"idiom": "universal", "platform": "ios", "size": "1024x1024"}
     write_json(os.path.join(d, "Contents.json"), {"images": [
@@ -98,7 +111,13 @@ def skeuo():
                         "-alpha", "off", "-strip", "-define", "png:color-type=2", light], check=True)
         subprocess.run(["magick", light, "-colorspace", "Gray", "-auto-level", "-define", "png:color-type=2", tinted],
                        check=True)
-        appiconset(name, light, tinted)
+        dark = None
+        if icon_id in DARK:
+            dark = os.path.join(work, f"{icon_id}-dark.png")
+            subprocess.run(["magick", os.path.join(SKEUO_DIR, f"{DARK[icon_id]}.png"), "-resize", "1024x1024!",
+                            "-background", "black", "-alpha", "remove", "-alpha", "off", "-strip",
+                            "-define", "png:color-type=2", dark], check=True)
+        appiconset(name, light, tinted, dark)
         d = os.path.join(OUT, f"MCIconPreview-{name}.imageset")
         os.makedirs(d, exist_ok=True)
         Image.open(light).resize((180, 180), Image.LANCZOS).save(os.path.join(d, "preview.png"), optimize=True)
