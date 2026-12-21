@@ -165,7 +165,7 @@ color:#F2EFE7;font:17px -apple-system,system-ui,sans-serif;text-align:center}}.c
 img{{width:96px;height:96px;border-radius:22px}}h1{{font-size:28px;margin:14px 0 6px}}p{{color:#B8B2A6;line-height:1.45}}
 .btn{{display:inline-block;margin:22px 0 8px;padding:16px 34px;border-radius:999px;background:#FF4A1C;color:#16130E;
 text-decoration:none;font-weight:700;font-size:19px}}small{{color:#857F74}}ol{{text-align:left;color:#B8B2A6;line-height:1.5}}
-</style></head><body><div class="c"><img src="icon-512.png" alt="">
+</style></head><body><div class="c"><img src="{BASE_URL}/icon-512.png" alt="">
 <h1>Mission Control Chat</h1><p>Version {version} (build {build}) &middot; appears on the Home Screen as <b>{HOME_NAME}</b></p>
 <a class="btn" href="{itms}">Install Chat</a>
 <ol><li>Tap <b>Install Chat</b>, then <b>Install</b>. It replaces the TestFlight copy and keeps you signed in.</li>
